@@ -6,6 +6,7 @@ import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from './lib/jornada
 import { generarSal, hashCodigo, hashToken, indicePin } from './lib/seguridad.js';
 import { armarResumen, empleadosActivos, obtenerEmpresa, semanasDeEmpleados } from './servicios.js';
 import { enviarConvenio } from './convenios.js';
+import { crearUsuario } from './lib/sesiones.js';
 
 const ZONA = 'America/Mexico_City';
 export const TOKEN_KIOSCO_DEMO = 'kiosco-demo';
@@ -199,5 +200,22 @@ export async function sembrarDemo(db) {
   console.log(`Listo: empresa demo, ${personas.length} empleados, ${total} eventos en la bitácora.`);
   console.log(`Kiosco: token "${TOKEN_KIOSCO}" · PINs 1234 Juan, 5678 Ana, 4321 Pedro, 8765 María, 2468 Luis (híbrido)`);
   console.log(`Mi checador (#/mi): celular de Luis 55 0000 0005`);
-  console.log(`Panel de RH: token "${process.env.RH_TOKEN ?? 'rh-demo'}"`);
+  await asegurarAccesoDemo(db);
+  console.log(`Panel de RH: ${CORREO_DEMO} / ${CONTRASENA_DEMO}`);
+}
+
+export const CORREO_DEMO = 'rh@demo.mx';
+export const CONTRASENA_DEMO = 'demo1234';
+const RFC_DEMO = 'SLD200101AB1';
+
+/**
+ * Usuario de RH de la empresa demo (para enseñar el producto). También lo agrega a bases sembradas
+ * antes de que existieran los usuarios. Nunca toca empresas que no sean la demo.
+ */
+export async function asegurarAccesoDemo(db) {
+  const { rows: [empresa] } = await db.query(`SELECT id FROM empresas WHERE rfc = $1 ORDER BY id LIMIT 1`, [RFC_DEMO]);
+  if (!empresa) return;
+  const { rows: [ya] } = await db.query(`SELECT 1 FROM usuarios WHERE correo = $1`, [CORREO_DEMO]);
+  if (ya) return;
+  await crearUsuario(db, { empresaId: empresa.id, nombre: 'RH Demo', correo: CORREO_DEMO, contrasena: CONTRASENA_DEMO, rol: 'admin', debeCambiar: false });
 }

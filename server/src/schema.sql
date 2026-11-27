@@ -108,6 +108,42 @@ CREATE TABLE IF NOT EXISTS activaciones (
   usado_en     timestamptz
 );
 
+-- ---------- Plataforma para varias empresas ----------
+-- Cada empresa cliente tiene su plan, su límite de empleados activos y puede suspenderse.
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS plan text NOT NULL DEFAULT 'esencial';
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS limite_empleados int NOT NULL DEFAULT 10;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS activa boolean NOT NULL DEFAULT true;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS prueba_hasta date;
+
+-- Usuarios con correo y contraseña.
+--   plataforma  quien opera el servicio (alta de empresas, planes); no pertenece a ninguna empresa
+--   admin       RH de la empresa que además da de alta usuarios y kioscos
+--   rh          RH de la empresa
+CREATE TABLE IF NOT EXISTS usuarios (
+  id               serial PRIMARY KEY,
+  empresa_id       int REFERENCES empresas(id),
+  nombre           text NOT NULL,
+  correo           text NOT NULL UNIQUE,
+  contrasena_hash  text NOT NULL,
+  rol              text NOT NULL CHECK (rol IN ('plataforma', 'admin', 'rh')),
+  activo           boolean NOT NULL DEFAULT true,
+  debe_cambiar     boolean NOT NULL DEFAULT false,
+  creado_en        timestamptz NOT NULL DEFAULT now(),
+  ultimo_acceso    timestamptz,
+  CHECK ((rol = 'plataforma') = (empresa_id IS NULL))
+);
+
+-- Sesiones abiertas. El token solo se guarda como hash.
+CREATE TABLE IF NOT EXISTS sesiones (
+  id           serial PRIMARY KEY,
+  usuario_id   int NOT NULL REFERENCES usuarios(id),
+  token_hash   text NOT NULL UNIQUE,
+  ip           text,
+  creado_en    timestamptz NOT NULL DEFAULT now(),
+  expira       timestamptz NOT NULL,
+  revocada_en  timestamptz
+);
+
 CREATE INDEX IF NOT EXISTS bitacora_empleado_hora ON bitacora (empresa_id, empleado_id, clase, hora);
 CREATE INDEX IF NOT EXISTS bitacora_empresa_id ON bitacora (empresa_id, id);
 

@@ -8,9 +8,13 @@ import { crearDb } from '../src/db.js';
 import { crearApp } from '../src/app.js';
 import { verificarCadena } from '../src/lib/cadena.js';
 import { hashToken, indicePin } from '../src/lib/seguridad.js';
+import { crearUsuario } from '../src/lib/sesiones.js';
+import { asegurarUsuarioPlataforma, codigoAltaPlataforma } from '../src/routes/plataforma.js';
 
 let db, server, base, storage;
-const RH = { authorization: 'Bearer rh-prueba', 'content-type': 'application/json' };
+const RH = { authorization: '', 'content-type': 'application/json' };
+const JSON_ = { 'content-type': 'application/json' };
+const conToken = (t) => ({ authorization: `Bearer ${t}`, 'content-type': 'application/json' });
 const KIOSCO = { 'x-kiosco-token': 'kiosco-prueba', 'content-type': 'application/json' };
 const FOTO = 'data:image/jpeg;base64,' + Buffer.from('foto-de-prueba').toString('base64');
 
@@ -22,10 +26,15 @@ const api = async (metodo, ruta, headers, body) => {
 
 before(async () => {
   storage = await mkdtemp(path.join(tmpdir(), 'checador-'));
-  Object.assign(process.env, { RH_TOKEN: 'rh-prueba', APP_SECRET: 'prueba', STORAGE_DIR: storage, MODO_DEMO: 'true', EMPRESA_ID: '1' });
+  Object.assign(process.env, {
+    APP_SECRET: 'prueba', STORAGE_DIR: storage, MODO_DEMO: 'true',
+    PLATAFORMA_CORREO: 'Plataforma@Prueba.mx', PLATAFORMA_CONTRASENA: 'plataforma-123',
+  });
   delete process.env.SIMULAR_ANIO;
   db = await crearDb({ url: '', dir: 'memory' });
   await db.query(`INSERT INTO empresas (nombre) VALUES ('Prueba')`);
+  await crearUsuario(db, { empresaId: 1, nombre: 'Rocío RH', correo: 'rh@prueba.mx', contrasena: 'clave-rh-1', rol: 'admin', debeCambiar: false });
+  await asegurarUsuarioPlataforma(db);
   await db.query(`INSERT INTO centros (empresa_id, nombre, token_kiosco_hash) VALUES (1, 'Entrada', $1)`, [hashToken('kiosco-prueba')]);
   await db.query(
     `INSERT INTO empleados (empresa_id, numero, nombre, modalidad, telefono, pin_indice) VALUES (1, '1', 'Juan Pérez', 'presencial', '+52', $1)`,
@@ -33,6 +42,9 @@ before(async () => {
   );
   server = crearApp(db).listen(0);
   base = `http://127.0.0.1:${server.address().port}/api`;
+  const entrada = await api('POST', '/auth/entrar', JSON_, { correo: 'RH@prueba.mx ', contrasena: 'clave-rh-1' });
+  assert.equal(entrada.status, 200);
+  RH.authorization = `Bearer ${entrada.body.token}`;
 });
 
 after(async () => {
@@ -306,6 +318,118 @@ test('Mi checador (híbrido): vincular dispositivo por WhatsApp y registrar desd
   // Desvincular: el token deja de servir.
   assert.equal((await api('POST', '/yo/salir', YO)).status, 200);
   assert.equal((await api('GET', '/yo', YO)).status, 401);
+});
+
+test('varias empresas: la plataforma abre una cuenta y cada empresa ve solo lo suyo', async () => {
+  // Acceso: sin sesión, contraseña mala, correo inexistente, RH en la plataforma.
+  assert.equal((await api('GET', '/rh/resumen', JSON_)).status, 401);
+  assert.equal((await api('POST', '/auth/entrar', JSON_, { correo: 'rh@prueba.mx', contrasena: 'mala-mala' })).status, 401);
+  assert.equal((await api('POST', '/auth/entrar', JSON_, { correo: 'nadie@prueba.mx', contrasena: 'mala-mala' })).status, 401);
+  assert.equal((await api('GET', '/plataforma/empresas', RH)).status, 403);
+  // Ya hay usuario de plataforma: el alta inicial con código queda cerrada.
+  assert.equal((await api('GET', '/auth/estado', JSON_)).body.plataforma_lista, true);
+  const intruso = await api('POST', '/auth/plataforma-inicial', JSON_, { codigo: codigoAltaPlataforma(), nombre: 'X', correo: 'x@x.mx', contrasena: 'xxxxxxxxxx' });
+  assert.equal(intruso.status, 409);
+
+  const p = await api('POST', '/auth/entrar', JSON_, { correo: 'plataforma@prueba.mx', contrasena: 'plataforma-123' });
+  assert.equal(p.status, 200);
+  const PLAT = conToken(p.body.token);
+  const alta = await api('POST', '/plataforma/empresas', PLAT, {
+    nombre: 'Taller Ruiz', plan: 'esencial', limite_empleados: 2, admin_nombre: 'Marta Ruiz', admin_correo: 'Marta@Ruiz.mx', dias_prueba: 14,
+  });
+  assert.equal(alta.status, 201);
+  const B = alta.body.empresa.id;
+  assert.ok(alta.body.empresa.prueba_hasta);
+  assert.equal((await api('POST', '/plataforma/empresas', PLAT, { nombre: 'Otra', admin_nombre: 'X', admin_correo: 'marta@ruiz.mx' })).status, 409);
+
+  // El primer administrador entra con la contraseña temporal y debe cambiarla antes de ver nada.
+  const temporal = alta.body.admin.contrasena_temporal;
+  const m = await api('POST', '/auth/entrar', JSON_, { correo: 'marta@ruiz.mx', contrasena: temporal });
+  assert.equal(m.status, 200);
+  assert.equal(m.body.usuario.debe_cambiar, true);
+  const MARTA = conToken(m.body.token);
+  assert.equal((await api('GET', '/rh/resumen', MARTA)).body.debe_cambiar, true);
+  assert.equal((await api('POST', '/auth/contrasena', MARTA, { actual: temporal, nueva: 'corta' })).status, 400);
+  assert.equal((await api('POST', '/auth/contrasena', MARTA, { actual: 'otra-cosa', nueva: 'taller-ruiz-2027' })).status, 403);
+  assert.equal((await api('POST', '/auth/contrasena', MARTA, { actual: temporal, nueva: 'taller-ruiz-2027' })).status, 200);
+
+  // Aislamiento: la empresa nueva no ve ni toca nada de la otra.
+  const res = await api('GET', '/rh/resumen', MARTA);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.empresa, 'Taller Ruiz');
+  assert.equal(res.body.empleados.length, 0);
+  assert.equal((await api('GET', '/rh/empleados', MARTA)).body.length, 0);
+  assert.equal((await api('PATCH', '/rh/empleados/1', MARTA, { puesto: 'Intruso' })).status, 404);
+  assert.equal((await api('GET', '/rh/empleados/1/semana', MARTA)).status, 404);
+  const hoy = new Date().toISOString().slice(0, 10);
+  assert.equal((await api('GET', `/rh/expediente.pdf?empleado_id=1&desde=2026-01-01&hasta=${hoy}`, MARTA)).status, 404);
+
+  // El mismo número de empleado y el mismo PIN pueden existir en otra empresa; cada kiosco ve solo a los suyos.
+  const KB = { 'x-kiosco-token': alta.body.kiosco.token, ...JSON_ };
+  const pepe = await api('POST', '/rh/empleados', MARTA, { numero: '1', nombre: 'Pepe Ruiz', modalidad: 'presencial', pin: '1234', enviar_convenio: false });
+  assert.equal(pepe.status, 201);
+  assert.equal((await api('POST', '/kiosco/identificar', KB, { pin: '1234' })).body.empleado.nombre, 'Pepe Ruiz');
+  assert.equal((await api('POST', '/kiosco/identificar', KIOSCO, { pin: '1234' })).body.empleado.nombre, 'Juan Pérez');
+
+  // Límite del plan (2 empleados activos).
+  assert.equal((await api('POST', '/rh/empleados', MARTA, { numero: '2', nombre: 'Ana Ruiz', modalidad: 'presencial', enviar_convenio: false })).status, 201);
+  const tercero = await api('POST', '/rh/empleados', MARTA, { numero: '3', nombre: 'Beto', modalidad: 'presencial' });
+  assert.equal(tercero.status, 403);
+  assert.match(tercero.body.error, /hasta 2/);
+  const filas = [{ fila: 2, numero: '9', nombre: 'Cris', modalidad: 'presencial' }];
+  assert.ok((await api('POST', '/rh/empleados/importar', MARTA, { filas })).body.resumen.limite, 'la vista previa avisa');
+  assert.equal((await api('POST', '/rh/empleados/importar', MARTA, { filas, confirmar: true })).status, 403);
+  assert.equal((await api('PATCH', `/rh/empleados/${pepe.body.id}`, MARTA, { activo: false })).status, 200);
+  assert.equal((await api('POST', '/rh/empleados', MARTA, { numero: '3', nombre: 'Beto', modalidad: 'presencial', enviar_convenio: false })).status, 201);
+  assert.equal((await api('PATCH', `/rh/empleados/${pepe.body.id}`, MARTA, { activo: true })).status, 403, 'reactivar también cuenta');
+
+  // Usuarios: el admin da de alta a alguien de RH, que no puede administrar usuarios.
+  const u = await api('POST', '/rh/usuarios', MARTA, { nombre: 'Leo Ruiz', correo: 'leo@ruiz.mx', rol: 'rh' });
+  assert.equal(u.status, 201);
+  assert.equal((await api('POST', '/rh/usuarios', MARTA, { nombre: 'Dup', correo: 'rh@prueba.mx' })).status, 409);
+  const leo = await api('POST', '/auth/entrar', JSON_, { correo: 'leo@ruiz.mx', contrasena: u.body.contrasena_temporal });
+  const LEO = conToken(leo.body.token);
+  await api('POST', '/auth/contrasena', LEO, { actual: u.body.contrasena_temporal, nueva: 'leo-ruiz-2027' });
+  assert.equal((await api('GET', '/rh/resumen', LEO)).status, 200);
+  assert.equal((await api('GET', '/rh/usuarios', LEO)).status, 403);
+  assert.ok((await api('GET', '/rh/usuarios', RH)).body.every((x) => x.correo !== 'marta@ruiz.mx'));
+  assert.equal((await api('PATCH', `/rh/usuarios/${m.body.usuario.id}`, MARTA, { activo: false })).status, 400, 'no se quita su propio acceso');
+  assert.equal((await api('PATCH', `/rh/usuarios/${u.body.id}`, MARTA, { activo: false })).status, 200);
+  assert.equal((await api('GET', '/rh/resumen', LEO)).status, 401, 'la baja cierra sus sesiones');
+
+  // Kioscos: uno nuevo funciona; al desactivarlo su enlace deja de servir.
+  const k2 = await api('POST', '/rh/centros', MARTA, { nombre: 'Bodega' });
+  assert.equal(k2.status, 201);
+  assert.equal((await api('GET', '/kiosco/info', { 'x-kiosco-token': k2.body.token })).body.empresa, 'Taller Ruiz');
+  await api('POST', `/rh/centros/${k2.body.id}/token`, MARTA, { desactivar: true });
+  assert.equal((await api('GET', '/kiosco/info', { 'x-kiosco-token': k2.body.token })).status, 401);
+
+  const lista = await api('GET', '/plataforma/empresas', PLAT);
+  assert.equal(lista.body.find((e) => e.id === B).empleados_activos, 2);
+
+  // Suspender: nadie de esa empresa entra ni checa; las demás siguen igual.
+  assert.equal((await api('PATCH', `/plataforma/empresas/${B}`, PLAT, { activa: false })).status, 200);
+  assert.equal((await api('GET', '/rh/resumen', MARTA)).status, 403);
+  assert.equal((await api('POST', '/kiosco/identificar', KB, { pin: '5555' })).status, 403);
+  assert.equal((await api('POST', '/auth/entrar', JSON_, { correo: 'marta@ruiz.mx', contrasena: 'taller-ruiz-2027' })).status, 403);
+  assert.equal((await api('GET', '/rh/resumen', RH)).status, 200);
+  await api('PATCH', `/plataforma/empresas/${B}`, PLAT, { activa: true, plan: 'negocio', limite_empleados: 30 });
+  assert.equal((await api('PATCH', `/rh/empleados/${pepe.body.id}`, MARTA, { activo: true })).status, 200, 'con el plan ampliado sí cabe');
+
+  // Recuperar acceso desde la plataforma: contraseña temporal nueva y sesiones cerradas.
+  const rec = await api('POST', `/plataforma/empresas/${B}/acceso`, PLAT, { correo: 'marta@ruiz.mx' });
+  assert.equal(rec.body.creado, false);
+  assert.equal((await api('GET', '/rh/resumen', MARTA)).status, 401);
+  assert.equal((await api('POST', `/plataforma/empresas/${B}/acceso`, PLAT, { correo: 'rh@prueba.mx' })).status, 409);
+
+  // Salir cierra la sesión.
+  await api('POST', '/auth/salir', PLAT);
+  assert.equal((await api('GET', '/plataforma/empresas', PLAT)).status, 401);
+
+  // La cadena de la empresa nueva empieza con su alta y está íntegra.
+  const { rows: [primero] } = await db.query(`SELECT datos->>'asunto' AS asunto FROM bitacora WHERE empresa_id = $1 ORDER BY id LIMIT 1`, [B]);
+  assert.equal(primero.asunto, 'empresa_alta');
+  assert.equal((await verificarCadena(db, B)).integra, true);
 });
 
 test('la cadena está íntegra y detecta una alteración directa en la base', async () => {

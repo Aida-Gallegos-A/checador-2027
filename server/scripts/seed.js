@@ -3,7 +3,7 @@
 import { rm } from 'node:fs/promises';
 import { dirBase } from '../src/lib/rutas.js';
 import { crearDb } from '../src/db.js';
-import { sembrarDemo } from '../src/demo.js';
+import { asegurarAccesoDemo, sembrarDemo } from '../src/demo.js';
 
 if (process.argv.includes('--reset') && !process.env.DATABASE_URL) {
   const dir = dirBase();
@@ -15,6 +15,7 @@ if (process.argv.includes('--reset') && !process.env.DATABASE_URL) {
 const db = await crearDb();
 const { rows: [existe] } = await db.query('SELECT id FROM empresas LIMIT 1');
 if (existe) {
+  await asegurarAccesoDemo(db);
   console.log('La base ya tiene datos. Usa "npm run seed -- --reset" para empezar de cero.');
 } else {
   await sembrarDemo(db);

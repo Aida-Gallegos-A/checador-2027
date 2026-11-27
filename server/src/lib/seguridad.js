@@ -12,6 +12,11 @@ export function hashToken(token) {
   return sha256(`token:${token}`);
 }
 
+/** Token de un kiosco nuevo (se entrega una sola vez, dentro del enlace para la tablet). */
+export function nuevoTokenKiosco() {
+  return randomBytes(24).toString('base64url');
+}
+
 /** Código de 6 dígitos para firmar (se manda por WhatsApp/SMS). */
 export function generarCodigo() {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');

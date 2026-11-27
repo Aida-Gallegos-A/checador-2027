@@ -1,18 +1,20 @@
-// Cliente del API. Los tokens viven en localStorage (MVP; se reemplaza por login).
+// Cliente del API. La sesión (RH y plataforma), el kiosco y el dispositivo guardan su token en localStorage.
 
 const leer = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+const quitar = (k) => { try { localStorage.removeItem(k); } catch { /* sin almacenamiento */ } };
 
 export const tokens = {
   kiosco: () => leer('checador.kiosco', import.meta.env.VITE_KIOSCO_TOKEN ?? 'kiosco-demo'),
-  rh: () => leer('checador.rh', ''),
-  setRh: (t) => guardar('checador.rh', t),
+  setKiosco: (t) => guardar('checador.kiosco', t),
+  rh: () => leer('checador.sesion', ''),
+  setRh: (t) => (t ? guardar('checador.sesion', t) : quitar('checador.sesion')),
   dispositivo: () => leer('checador.dispositivo', ''),
   setDispositivo: (t) => { if (t) guardar('checador.dispositivo', t); else { try { localStorage.removeItem('checador.dispositivo'); } catch { /* nada */ } } },
 };
 
 export class ErrorApi extends Error {
-  constructor(status, mensaje) { super(mensaje); this.status = status; }
+  constructor(status, mensaje, datos) { super(mensaje); this.status = status; this.datos = datos; }
 }
 
 async function pedir(metodo, ruta, { body, headers = {} } = {}) {
@@ -22,9 +24,32 @@ async function pedir(metodo, ruta, { body, headers = {} } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const datos = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : await r.blob();
-  if (!r.ok) throw new ErrorApi(r.status, datos?.error ?? `Error ${r.status}`);
+  if (!r.ok) throw new ErrorApi(r.status, datos?.error ?? `Error ${r.status}`, datos);
   return datos;
 }
+
+const rhHeaders = () => ({ authorization: `Bearer ${tokens.rh()}` });
+
+export const auth = {
+  entrar: (correo, contrasena) => pedir('POST', '/auth/entrar', { body: { correo, contrasena } }),
+  estado: () => pedir('GET', '/auth/estado'),
+  altaPlataforma: (body) => pedir('POST', '/auth/plataforma-inicial', { body }),
+  yo: () => pedir('GET', '/auth/yo', { headers: rhHeaders() }),
+  salir: () => pedir('POST', '/auth/salir', { headers: rhHeaders() }),
+  cambiarContrasena: (actual, nueva) => pedir('POST', '/auth/contrasena', { body: { actual, nueva }, headers: rhHeaders() }),
+};
+
+export const plataforma = {
+  planes: () => pedir('GET', '/plataforma/planes', { headers: rhHeaders() }),
+  empresas: () => pedir('GET', '/plataforma/empresas', { headers: rhHeaders() }),
+  usuarios: (id) => pedir('GET', `/plataforma/empresas/${id}/usuarios`, { headers: rhHeaders() }),
+  crear: (body) => pedir('POST', '/plataforma/empresas', { body, headers: rhHeaders() }),
+  editar: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}`, { body, headers: rhHeaders() }),
+  acceso: (id, body) => pedir('POST', `/plataforma/empresas/${id}/acceso`, { body, headers: rhHeaders() }),
+};
+
+/** Enlace que se abre una vez en la tablet para dejarla configurada como kiosco. */
+export const enlaceKiosco = (token) => `${location.origin}${location.pathname}#/kiosco?activar=${encodeURIComponent(token)}`;
 
 export const kiosco = {
   info: () => pedir('GET', '/kiosco/info', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
@@ -32,8 +57,14 @@ export const kiosco = {
   checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
 };
 
-const rhHeaders = () => ({ authorization: `Bearer ${tokens.rh()}` });
 export const rh = {
+  usuarios: () => pedir('GET', '/rh/usuarios', { headers: rhHeaders() }),
+  altaUsuario: (body) => pedir('POST', '/rh/usuarios', { body, headers: rhHeaders() }),
+  editarUsuario: (id, body) => pedir('PATCH', `/rh/usuarios/${id}`, { body, headers: rhHeaders() }),
+  restablecerUsuario: (id) => pedir('POST', `/rh/usuarios/${id}/contrasena`, { headers: rhHeaders() }),
+  centros: () => pedir('GET', '/rh/centros', { headers: rhHeaders() }),
+  altaCentro: (nombre) => pedir('POST', '/rh/centros', { body: { nombre }, headers: rhHeaders() }),
+  tokenCentro: (id, desactivar = false) => pedir('POST', `/rh/centros/${id}/token`, { body: { desactivar }, headers: rhHeaders() }),
   resumen: (semana) => pedir('GET', `/rh/resumen${semana ? `?semana=${semana}` : ''}`, { headers: rhHeaders() }),
   empleados: () => pedir('GET', '/rh/empleados', { headers: rhHeaders() }),
   altaEmpleado: (body) => pedir('POST', '/rh/empleados', { body, headers: rhHeaders() }),

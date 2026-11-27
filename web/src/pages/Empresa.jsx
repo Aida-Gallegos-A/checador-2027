@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react';
 import { rh } from '../api.js';
 
+const PLANES = { esencial: 'Plan Esencial', negocio: 'Plan Negocio', empresa: 'Plan Empresa', corporativo: 'Plan Corporativo' };
+
 export default function Empresa({ onCambio, onAviso }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
@@ -22,7 +24,17 @@ export default function Empresa({ onCambio, onAviso }) {
 
   if (!d) return <p>{error ?? 'Cargando…'}</p>;
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
+  const prueba = d.prueba_hasta ? new Date(d.prueba_hasta).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
   return (
+    <>
+    {d.cupo && (
+      <section className="tarjeta tarjeta-form">
+        <h2>Tu plan</h2>
+        <p><strong>{PLANES[d.plan] ?? d.plan}</strong> · {d.cupo.activos} de {d.cupo.limite} empleados activos
+          {prueba && <span className="tenue"> · prueba gratis hasta el {prueba}</span>}</p>
+        {d.cupo.libres === 0 && <p className="texto-alerta">Llegaste al límite de tu plan. Para dar de alta a más personas, escríbenos y lo ampliamos.</p>}
+      </section>
+    )}
     <section className="tarjeta tarjeta-form">
       <h2>Datos de la empresa</h2>
       <p className="tenue">Aparecen en el convenio, el aviso de privacidad y el expediente para inspección. Cada cambio queda en la bitácora.</p>
@@ -35,5 +47,6 @@ export default function Empresa({ onCambio, onAviso }) {
         <div className="acciones"><button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button></div>
       </form>
     </section>
+    </>
   );
 }

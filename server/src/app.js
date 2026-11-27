@@ -6,6 +6,8 @@ import { rutasRh } from './routes/rh.js';
 import { rutasFirmas } from './routes/firmas.js';
 import { rutasConvenios } from './routes/convenios.js';
 import { rutasYo } from './routes/yo.js';
+import { rutasAuth } from './routes/auth.js';
+import { rutasPlataforma } from './routes/plataforma.js';
 
 // Pantallas ya compiladas (npm run build). En producción las sirve este mismo servidor.
 const WEB_DIST = fileURLToPath(new URL('../../web/dist/', import.meta.url));
@@ -17,6 +19,8 @@ export function crearApp(db) {
   app.use(express.json({ limit: '4mb' })); // las fotos llegan en base64
 
   app.get('/api/salud', (_req, res) => res.json({ ok: true, hora_servidor: new Date() }));
+  app.use('/api/auth', rutasAuth(db));
+  app.use('/api/plataforma', rutasPlataforma(db));
   app.use('/api/kiosco', rutasKiosco(db));
   app.use('/api/rh', rutasRh(db));
   app.use('/api/firmas', rutasFirmas(db));

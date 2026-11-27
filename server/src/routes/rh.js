@@ -4,11 +4,12 @@ import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
 import { fechaLocal, sumarDias } from '../lib/jornada.js';
 import { enviarWhatsApp } from '../lib/notificador.js';
-import { generarCodigo, generarSal, hashCodigo, igualSeguro, indicePin } from '../lib/seguridad.js';
+import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
+import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
 import { generarExpediente } from '../expediente.js';
 import {
-  armarResumen, empleadosActivos, estadoFirmas, listarCorrecciones, obtenerEmpresa,
+  armarResumen, cupoEmpleados, empleadosActivos, estadoFirmas, listarCorrecciones,
   remotoUltimasSemanas, semanaActual, semanasDeEmpleados, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
@@ -19,15 +20,21 @@ const fmtFecha = (f) => new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', {
 export function rutasRh(db) {
   const r = Router();
 
-  // MVP: un token de RH por instalación. Se reemplaza por usuarios con login y roles.
-  r.use(async (req, res, next) => {
-    const esperado = process.env.RH_TOKEN ?? 'rh-demo';
-    const dado = (req.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
-    if (!dado || !igualSeguro(dado, esperado)) return res.status(401).json({ error: 'No autorizado' });
-    req.empresa = await obtenerEmpresa(db, Number(process.env.EMPRESA_ID ?? 1));
-    if (!req.empresa) return res.status(500).json({ error: 'No hay empresa configurada. Corre npm run seed.' });
+  // Cada usuario entra con su correo y solo ve los datos de su empresa (req.empresa sale de su sesión).
+  r.use(requiereSesion(db, ['admin', 'rh']));
+  r.use((req, res, next) => {
+    if (req.usuario.debe_cambiar) return res.status(403).json({ error: 'Cambia tu contraseña temporal para continuar', debe_cambiar: true });
+    // Constancia de quién hizo cada movimiento: si la pantalla no lo dice, es el usuario de la sesión.
+    if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
+      req.body.registrado_por ??= req.usuario.nombre;
+      req.body.decidido_por ??= req.usuario.nombre;
+    }
     next();
   });
+  const soloAdmin = (req, res, next) => (req.usuario.rol === 'admin' ? next() : res.status(403).json({ error: 'Solo un administrador de la empresa puede hacer esto' }));
+  const sinCupo = (_req, c, faltan = 1) => c.libres < faltan
+    ? `Tu plan permite hasta ${c.limite} empleados activos y ya tienes ${c.activos}. Da de baja a alguien o escríbenos para ampliar tu plan.`
+    : null;
 
   const lunesDeReq = (req) => {
     const s = req.query.semana;
@@ -102,6 +109,8 @@ export function rutasRh(db) {
     const b = req.body ?? {};
     const error = validarEmpleado(b, { alta: true });
     if (error) return res.status(400).json({ error });
+    const lleno = sinCupo(req, await cupoEmpleados(db, req.empresa));
+    if (lleno) return res.status(403).json({ error: lleno });
     const pin = b.pin ? String(b.pin) : await pinLibre(db, req.empresa.id);
     try {
       const emp = await db.transaction(async (tx) => {
@@ -139,6 +148,10 @@ export function rutasRh(db) {
         [Number(req.params.id), req.empresa.id],
       );
       if (!antes) return null;
+      if (b.activo === true && !antes.activo) {
+        const lleno = sinCupo(req, await cupoEmpleados(tx, req.empresa));
+        if (lleno) return { error: lleno };
+      }
       const nuevo = {
         nombre: b.nombre !== undefined ? b.nombre.trim() : antes.nombre,
         puesto: b.puesto !== undefined ? limpio(b.puesto) : antes.puesto,
@@ -164,6 +177,7 @@ export function rutasRh(db) {
       return despues;
     });
     if (!resultado) return res.status(404).json({ error: 'Empleado no encontrado' });
+    if (resultado.error) return res.status(403).json({ error: resultado.error });
     res.json(resultado);
   });
 
@@ -226,11 +240,15 @@ export function rutasRh(db) {
       sin_cambios: analisis.filter((a) => a.accion === 'sin_cambios').length,
       errores: analisis.filter((a) => a.accion === 'error').length,
     };
+    const cupo = await cupoEmpleados(db, req.empresa);
+    const excede = resumen.crear > 0 ? sinCupo(req, cupo, resumen.crear) : null;
+    if (excede) resumen.limite = { ...cupo, mensaje: `Tu plan permite ${cupo.limite} empleados activos: tienes ${cupo.activos} y el archivo agrega ${resumen.crear}. Quita filas o escríbenos para ampliar tu plan.` };
     const publico = (a) => ({
       fila: a.fila, numero: a.numero, nombre: a.nombre, puesto: a.puesto, telefono: a.telefono,
       modalidad: a.modalidad, tipo_jornada: a.tipo_jornada, accion: a.accion, errores: a.errores, avisos: a.avisos, cambios: a.cambios,
     });
     if (!confirmar) return res.json({ resumen, filas: analisis.map(publico) });
+    if (excede) return res.status(403).json({ error: resumen.limite.mensaje });
 
     const creados = await db.transaction(async (tx) => {
       const nuevos = [];
@@ -276,9 +294,126 @@ export function rutasRh(db) {
   });
 
   // ---------- Empresa ----------
-  r.get('/empresa', (req, res) => {
-    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria } = req.empresa;
-    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria });
+  r.get('/empresa', async (req, res) => {
+    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta } = req.empresa;
+    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, cupo: await cupoEmpleados(db, req.empresa) });
+  });
+
+  // ---------- Usuarios del panel (solo administradores) ----------
+  // Cada alta, cambio de rol, baja o contraseña restablecida queda en la bitácora: quién tuvo acceso y cuándo.
+  const COLUMNAS_USR = 'id, nombre, correo, rol, activo, debe_cambiar, creado_en, ultimo_acceso';
+
+  r.get('/usuarios', soloAdmin, async (req, res) => {
+    const { rows } = await db.query(`SELECT ${COLUMNAS_USR} FROM usuarios WHERE empresa_id = $1 ORDER BY activo DESC, nombre`, [req.empresa.id]);
+    res.json(rows);
+  });
+
+  r.post('/usuarios', soloAdmin, async (req, res) => {
+    const nombre = limpio(req.body?.nombre);
+    const correo = normalizarCorreo(req.body?.correo);
+    const rol = req.body?.rol ?? 'rh';
+    if (!nombre) return res.status(400).json({ error: 'Escribe el nombre' });
+    if (!correoValido(correo)) return res.status(400).json({ error: 'Correo inválido' });
+    if (!['admin', 'rh'].includes(rol)) return res.status(400).json({ error: 'Rol inválido' });
+    const contrasena = contrasenaTemporal();
+    try {
+      const u = await crearUsuario(db, { empresaId: req.empresa.id, nombre, correo, contrasena, rol });
+      await db.transaction((tx) => agregarEvento(tx, {
+        empresa_id: req.empresa.id, clase: 'nota',
+        datos: { asunto: 'usuario_alta', usuario_id: u.id, nombre, correo, rol, registrado_por: req.usuario.nombre },
+      }));
+      res.status(201).json({ ...u, contrasena_temporal: contrasena });
+    } catch (e) {
+      if (esDuplicado(e)) return res.status(409).json({ error: 'Ese correo ya tiene un usuario' });
+      throw e;
+    }
+  });
+
+  r.patch('/usuarios/:id', soloAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    const { rows: [antes] } = await db.query(`SELECT ${COLUMNAS_USR} FROM usuarios WHERE id = $1 AND empresa_id = $2`, [id, req.empresa.id]);
+    if (!antes) return res.status(404).json({ error: 'Usuario no encontrado' });
+    const nuevo = {
+      nombre: limpio(req.body?.nombre) ?? antes.nombre,
+      rol: ['admin', 'rh'].includes(req.body?.rol) ? req.body.rol : antes.rol,
+      activo: typeof req.body?.activo === 'boolean' ? req.body.activo : antes.activo,
+    };
+    if (id === req.usuario.id && (!nuevo.activo || nuevo.rol !== 'admin')) {
+      return res.status(400).json({ error: 'No puedes quitar tu propio acceso de administrador: pídeselo a otro administrador' });
+    }
+    const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== antes[k]).map(([k, v]) => [k, { antes: antes[k], despues: v }]));
+    if (Object.keys(cambios).length === 0) return res.json(antes);
+    const despues = await db.transaction(async (tx) => {
+      const { rows: [u] } = await tx.query(
+        `UPDATE usuarios SET nombre = $2, rol = $3, activo = $4 WHERE id = $1 RETURNING ${COLUMNAS_USR}`, [id, nuevo.nombre, nuevo.rol, nuevo.activo],
+      );
+      if (!nuevo.activo) await tx.query(`UPDATE sesiones SET revocada_en = now() WHERE usuario_id = $1 AND revocada_en IS NULL`, [id]);
+      await agregarEvento(tx, {
+        empresa_id: req.empresa.id, clase: 'nota',
+        datos: { asunto: cambios.activo ? (nuevo.activo ? 'usuario_reactivado' : 'usuario_baja') : 'usuario_cambio', usuario_id: id, correo: antes.correo, cambios, registrado_por: req.usuario.nombre },
+      });
+      return u;
+    });
+    res.json(despues);
+  });
+
+  r.post('/usuarios/:id/contrasena', soloAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    const { rows: [u] } = await db.query(`SELECT id, correo FROM usuarios WHERE id = $1 AND empresa_id = $2`, [id, req.empresa.id]);
+    if (!u) return res.status(404).json({ error: 'Usuario no encontrado' });
+    const contrasena = contrasenaTemporal();
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE usuarios SET contrasena_hash = $2, debe_cambiar = true WHERE id = $1`, [id, await hashContrasena(contrasena)]);
+      await tx.query(`UPDATE sesiones SET revocada_en = now() WHERE usuario_id = $1 AND revocada_en IS NULL`, [id]);
+      await agregarEvento(tx, {
+        empresa_id: req.empresa.id, clase: 'nota',
+        datos: { asunto: 'usuario_contrasena_restablecida', usuario_id: id, correo: u.correo, registrado_por: req.usuario.nombre },
+      });
+    });
+    res.json({ contrasena_temporal: contrasena });
+  });
+
+  // ---------- Kioscos (tablets de entrada) ----------
+  // Cada kiosco se identifica con un token que solo se guarda como hash: se muestra una vez, como enlace para abrir en la tablet.
+  r.get('/centros', async (req, res) => {
+    const { rows } = await db.query(
+      `SELECT id, nombre, token_kiosco_hash IS NOT NULL AS activo FROM centros WHERE empresa_id = $1 ORDER BY id`, [req.empresa.id],
+    );
+    res.json(rows);
+  });
+
+  r.post('/centros', soloAdmin, async (req, res) => {
+    const nombre = limpio(req.body?.nombre);
+    if (!nombre) return res.status(400).json({ error: 'Escribe el nombre del lugar (por ejemplo: Entrada principal)' });
+    const token = nuevoTokenKiosco();
+    const centro = await db.transaction(async (tx) => {
+      const { rows: [c] } = await tx.query(
+        `INSERT INTO centros (empresa_id, nombre, token_kiosco_hash) VALUES ($1, $2, $3) RETURNING id, nombre`, [req.empresa.id, nombre, hashToken(token)],
+      );
+      await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'kiosco_alta', centro_id: c.id, nombre, registrado_por: req.usuario.nombre } });
+      return c;
+    });
+    res.status(201).json({ ...centro, token });
+  });
+
+  // Nuevo enlace: el anterior deja de funcionar (por ejemplo, si se perdió la tablet). desactivar=true lo apaga sin dar otro.
+  r.post('/centros/:id/token', soloAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    const desactivar = req.body?.desactivar === true;
+    const token = desactivar ? null : nuevoTokenKiosco();
+    const ok = await db.transaction(async (tx) => {
+      const { rows: [c] } = await tx.query(
+        `UPDATE centros SET token_kiosco_hash = $3 WHERE id = $1 AND empresa_id = $2 RETURNING id, nombre`, [id, req.empresa.id, token && hashToken(token)],
+      );
+      if (!c) return null;
+      await agregarEvento(tx, {
+        empresa_id: req.empresa.id, clase: 'nota',
+        datos: { asunto: desactivar ? 'kiosco_desactivado' : 'kiosco_nuevo_enlace', centro_id: id, nombre: c.nombre, registrado_por: req.usuario.nombre },
+      });
+      return c;
+    });
+    if (!ok) return res.status(404).json({ error: 'Kiosco no encontrado' });
+    res.json({ ...ok, token });
   });
 
   r.patch('/empresa', async (req, res) => {
@@ -348,7 +483,7 @@ export function rutasRh(db) {
       return res.status(400).json({ error: 'empleado_id, desde y hasta (AAAA-MM-DD) son obligatorios' });
     }
     if (sumarDias(desde, 400) < hasta) return res.status(400).json({ error: 'El periodo máximo es de 400 días' });
-    const generadoPor = limpio(req.query.generado_por) ?? 'RH';
+    const generadoPor = limpio(req.query.generado_por) ?? req.usuario.nombre;
     const pdf = await generarExpediente(db, req.empresa, { empleadoId, desde, hasta, generadoPor });
     if (!pdf) return res.status(404).json({ error: 'Empleado no encontrado' });
     res.set('X-Expediente-Sha256', pdf.huella).set('Access-Control-Expose-Headers', 'X-Expediente-Sha256');

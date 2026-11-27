@@ -307,3 +307,42 @@ td { font-variant-numeric: tabular-nums; }
   .comparar { grid-template-columns: 1fr; }
   .registros li { grid-template-columns: 1fr 1fr; }
 }
+
+/* ---------- Sesión, usuarios y plataforma ---------- */
+.acceso { max-width: 440px; }
+.panel-barra .tenue { color: #bcd9cd; }
+.panel-barra .acciones { margin: 0; align-items: center; }
+.panel-barra .boton-secundario { background: rgb(255 255 255 / 0.12); color: #fff; border-color: transparent; }
+.usuario-menu { position: relative; }
+.usuario-boton {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.75rem 0.3rem 0.3rem;
+  background: rgb(255 255 255 / 0.12); color: #fff; border: 0; border-radius: 999px; font: inherit; cursor: pointer;
+}
+.usuario-inicial {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: #9fdcc2; color: #0b2a23; font-weight: 700;
+}
+.usuario-opciones {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 230px; padding: 0.5rem;
+  background: var(--superficie); color: var(--texto); border: 1px solid var(--borde); border-radius: var(--radio); box-shadow: var(--sombra);
+}
+.usuario-opciones p { margin: 0.25rem 0.5rem 0.5rem; font-size: 0.85rem; }
+.usuario-opciones button {
+  display: block; width: 100%; text-align: left; padding: 0.55rem 0.5rem; background: none; border: 0; border-radius: 8px;
+  color: inherit; font: inherit; cursor: pointer;
+}
+.usuario-opciones button:hover, .usuario-opciones button:focus-visible { background: var(--fondo); }
+.una-vez {
+  display: grid; gap: 0.6rem; margin: 1rem 0; padding: 1rem 1.1rem;
+  background: var(--acento-suave); border: 1px solid var(--acento); border-radius: var(--radio);
+}
+.una-vez dl { display: grid; gap: 0.45rem; margin: 0; }
+.una-vez dl div { display: grid; gap: 0.1rem; }
+.una-vez dt { font-size: 0.8rem; color: var(--tenue); }
+.una-vez dd { margin: 0; overflow-wrap: anywhere; }
+.una-vez code { font-size: 0.95rem; }
+.una-vez .acciones { margin: 0.25rem 0 0; }
+@media (max-width: 640px) {
+  .usuario-nombre { display: none; }
+  .usuario-boton { padding-right: 0.3rem; }
+}

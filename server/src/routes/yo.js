@@ -8,6 +8,7 @@ import { fechaLocal, JORNADA_DIARIA, lugarDe, lunesDe } from '../lib/jornada.js'
 import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, igualSeguro } from '../lib/seguridad.js';
 import { normalizarTelefono } from './rh.js';
+import { limitador } from '../lib/limitador.js';
 import {
   obtenerEmpresa, secuenciaValida, semanasDeEmpleados, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
 } from '../servicios.js';
@@ -19,17 +20,6 @@ const INTENTOS_MAX = 5;
 const DESFASE_MAX_MS = 5 * 60 * 1000;
 const hashToken = (t) => sha256(`dispositivo:${t}`);
 
-/** Límite simple en memoria: n intentos por llave en una ventana. */
-function limitador(n, ventanaMs) {
-  const marcas = new Map();
-  return (llave) => {
-    const ahora = Date.now();
-    const recientes = (marcas.get(llave) ?? []).filter((t) => ahora - t < ventanaMs);
-    if (recientes.length >= n) return false;
-    marcas.set(llave, [...recientes, ahora]);
-    return true;
-  };
-}
 
 export function rutasYo(db) {
   const r = Router();
@@ -45,7 +35,8 @@ export function rutasYo(db) {
 
     const respuesta = { ok: true, mensaje: 'Si tu número está registrado, te llegará un código por WhatsApp.' };
     const { rows: [emp] } = await db.query(
-      `SELECT id, nombre, telefono FROM empleados WHERE telefono = $1 AND activo ORDER BY id LIMIT 1`, [telefono],
+      `SELECT e.id, e.nombre, e.telefono FROM empleados e JOIN empresas em ON em.id = e.empresa_id AND em.activa
+        WHERE e.telefono = $1 AND e.activo ORDER BY e.id DESC LIMIT 1`, [telefono],
     );
     if (!emp) {
       // En producción la respuesta es idéntica (no revela quién trabaja ahí). En demo se aclara para no confundir.
@@ -115,6 +106,7 @@ export function rutasYo(db) {
     await db.query(`UPDATE dispositivos SET ultimo_uso = now() WHERE id = $1`, [d.dispositivo_id]);
     req.trabajador = d;
     req.empresa = await obtenerEmpresa(db, d.empresa_id);
+    if (!req.empresa?.activa) return res.status(403).json({ error: 'La cuenta de tu empresa está suspendida. Avisa a Recursos Humanos.' });
     next();
   });
 

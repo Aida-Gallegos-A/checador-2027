@@ -3,14 +3,36 @@ import { useCallback, useEffect, useState } from 'react';
 import Empleados from './Empleados.jsx';
 import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
-import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, MODALIDADES, rh, sumarDias, TIPOS, tokens } from '../api.js';
+import Equipo from './Equipo.jsx';
+import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
+import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
 
-const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa' };
+const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar' };
 
 export default function PanelRh() {
-  const [token, setToken] = useState(tokens.rh());
+  const sesion = useSesion();
+  const { usuario } = sesion;
+  if (usuario === undefined) return <main className="inicio"><p className="tenue">Cargando…</p></main>;
+  if (!usuario) return <Acceso titulo="Panel de RH" onEntrar={sesion.entrar} />;
+  if (usuario.debe_cambiar) return <CambiarContrasena usuario={usuario} obligatorio onListo={sesion.contrasenaCambiada} onCancelar={sesion.salir} />;
+  if (usuario.rol === 'plataforma') {
+    return (
+      <main className="inicio">
+        <p className="sobretitulo">Plataforma</p>
+        <h1>Tu usuario es de la plataforma</h1>
+        <p className="tenue">El panel de RH es para los usuarios de cada empresa. Administra las cuentas desde el panel de plataforma.</p>
+        <div className="acciones"><a className="boton" href="#/plataforma">Ir a la plataforma</a><button className="boton-secundario" onClick={sesion.salir}>Salir</button></div>
+      </main>
+    );
+  }
+  return <Panel usuario={usuario} onSalir={sesion.salir} onTerminada={sesion.terminada} />;
+}
+
+function Panel({ usuario, onSalir, onTerminada }) {
   const [seccion, setSeccion] = useState('resumen');
+  const [menu, setMenu] = useState(false);
+  const [cambiando, setCambiando] = useState(false);
   const [semana, setSemana] = useState(null);
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -19,16 +41,13 @@ export default function PanelRh() {
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
-    if (!token) return;
     rh.resumen(semana)
       .then((d) => { setDatos(d); setError(null); if (!semana) setSemana(d.semana.lunes); })
       .catch((e) => {
-        if (e instanceof ErrorApi && e.status === 401) { tokens.setRh(''); setToken(''); }
+        if (e instanceof ErrorApi && (e.status === 401 || e.datos?.debe_cambiar)) { onTerminada(); return; }
         setError(e.message);
       });
-  }, [token, semana, version]);
-
-  if (!token) return <Acceso onEntrar={(t) => { tokens.setRh(t); setToken(t); }} error={error} />;
+  }, [semana, version, onTerminada]);
 
   return (
     <div className="panel">
@@ -44,7 +63,30 @@ export default function PanelRh() {
             <button onClick={() => setSemana(sumarDias(semana, 7))} aria-label="Semana siguiente">›</button>
           </div>
         )}
+        <div className="usuario-menu">
+          <button className="usuario-boton" onClick={() => setMenu(!menu)} aria-expanded={menu}>
+            <span className="usuario-inicial" aria-hidden="true">{usuario.nombre.trim()[0]?.toUpperCase()}</span>
+            <span className="usuario-nombre">{usuario.nombre}</span>
+          </button>
+          {menu && (
+            <div className="usuario-opciones" role="menu">
+              <p className="tenue">{usuario.correo}<br />{usuario.rol === 'admin' ? 'Administrador' : 'Recursos Humanos'}</p>
+              <button role="menuitem" onClick={() => { setMenu(false); setCambiando(true); }}>Cambiar contraseña</button>
+              <button role="menuitem" onClick={onSalir}>Salir</button>
+            </div>
+          )}
+        </div>
       </header>
+
+      {cambiando && (
+        <div className="modal-fondo" onClick={() => setCambiando(false)}>
+          <div className="modal modal-chico" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Cambiar contraseña">
+            <header className="modal-cabeza"><h2>Cambiar contraseña</h2><button className="cerrar" onClick={() => setCambiando(false)} aria-label="Cerrar">×</button></header>
+            <CambiarContrasena usuario={usuario} onCancelar={() => setCambiando(false)}
+              onListo={() => { setCambiando(false); setAviso('Contraseña actualizada. Se cerraron tus sesiones en otros dispositivos.'); }} />
+          </div>
+        </div>
+      )}
 
       <nav className="panel-pestanas">
         {Object.entries(SECCIONES).map(([k, v]) => (
@@ -67,23 +109,9 @@ export default function PanelRh() {
         {seccion === 'firmas' && semana && <Firmas semana={semana} version={version} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'integridad' && semana && <Integridad semana={semana} />}
         {seccion === 'empresa' && <Empresa onCambio={recargar} onAviso={setAviso} />}
+        {seccion === 'equipo' && <Equipo usuario={usuario} onAviso={setAviso} />}
       </main>
     </div>
-  );
-}
-
-function Acceso({ onEntrar, error }) {
-  const [t, setT] = useState('');
-  return (
-    <main className="inicio">
-      <p className="sobretitulo">Panel de RH</p>
-      <h1>Acceso</h1>
-      <form className="formulario" onSubmit={(e) => { e.preventDefault(); if (t.trim()) onEntrar(t.trim()); }}>
-        <label>Token de acceso<input value={t} onChange={(e) => setT(e.target.value)} placeholder="rh-demo" autoFocus /></label>
-        {error && <p className="error">{error}</p>}
-        <button className="boton">Entrar</button>
-      </form>
-    </main>
   );
 }
 

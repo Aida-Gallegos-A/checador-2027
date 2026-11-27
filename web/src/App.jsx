@@ -4,6 +4,7 @@ import PanelRh from './pages/PanelRh.jsx';
 import Firma from './pages/Firma.jsx';
 import Convenio from './pages/Convenio.jsx';
 import MiChecador from './pages/MiChecador.jsx';
+import Plataforma from './pages/Plataforma.jsx';
 
 function useRuta() {
   const [ruta, setRuta] = useState(() => location.hash.slice(1) || '/');
@@ -20,6 +21,7 @@ export default function App() {
   if (ruta.startsWith('/kiosco')) return <Kiosco />;
   if (ruta.startsWith('/rh')) return <PanelRh />;
   if (ruta.startsWith('/mi')) return <MiChecador />;
+  if (ruta.startsWith('/plataforma')) return <Plataforma />;
   const firma = /^\/firma\/(\d+)/.exec(ruta);
   if (firma) return <Firma resumenId={Number(firma[1])} />;
   const convenio = /^\/convenio\/(\d+)/.exec(ruta);

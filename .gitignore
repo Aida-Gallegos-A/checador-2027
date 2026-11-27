@@ -15,3 +15,6 @@ Thumbs.db
 # Paquete de publicación (Hostinger)
 deploy_pkg/
 /data/
+
+# Documentos de negocio (precios, propuestas): privados, no van al repo
+negocio/

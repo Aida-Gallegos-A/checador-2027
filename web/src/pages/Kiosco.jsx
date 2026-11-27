@@ -1,11 +1,20 @@
 // Kiosco presencial: tipo de registro → PIN → "Hola, nombre" + cámara con cuenta regresiva → confirmación.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ErrorApi, hora, kiosco, TIPOS } from '../api.js';
+import { ErrorApi, hora, kiosco, TIPOS, tokens } from '../api.js';
 
 const INACTIVIDAD_MS = 20_000;
 const CONFIRMACION_MS = 2_500;
 
+/** El enlace de configuración (#/kiosco?activar=…) deja guardado el token en la tablet y se quita de la barra. */
+function tomarEnlaceDeActivacion() {
+  const m = /[?&]activar=([^&]+)/.exec(location.hash);
+  if (!m) return;
+  tokens.setKiosco(decodeURIComponent(m[1]));
+  history.replaceState(null, '', `${location.pathname}${location.search}#/kiosco`);
+}
+
 export default function Kiosco() {
+  useState(tomarEnlaceDeActivacion); // antes del primer efecto, que ya usa el token
   const [paso, setPaso] = useState('tipo'); // tipo | pin | camara | enviando | listo
   const [tipo, setTipo] = useState(null);
   const [pin, setPin] = useState('');
@@ -25,7 +34,10 @@ export default function Kiosco() {
   useEffect(() => {
     kiosco.info()
       .then((i) => { setInfo(i); setDesfase(new Date(i.hora_servidor).getTime() - Date.now()); })
-      .catch((e) => setError(e.status === 401 ? 'Este kiosco no está dado de alta.' : 'Sin conexión con el servidor.'));
+      .catch((e) => setError(
+        e.status === 401 ? 'Esta tablet no está configurada como kiosco. Abre aquí el enlace del kiosco que te dio el administrador de tu empresa.'
+          : e.status === 403 ? e.message : 'Sin conexión con el servidor.',
+      ));
     const t = setInterval(() => setAhora(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);

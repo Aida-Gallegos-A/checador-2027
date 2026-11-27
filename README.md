@@ -24,8 +24,25 @@ Abre http://localhost:5173
 | Pantalla | Ruta | Acceso demo |
 |---|---|---|
 | Kiosco (tablet) | `#/kiosco` | PINs 1234 Juan · 5678 Ana · 4321 Pedro · 8765 María |
-| Panel de RH | `#/rh` | token `rh-demo` |
+| Panel de RH | `#/rh` | `rh@demo.mx` / `demo1234` |
+| Plataforma (alta de empresas) | `#/plataforma` | `PLATAFORMA_CORREO` / `PLATAFORMA_CONTRASENA` del `.env` |
 | Firma del trabajador | `#/firma/<id>` | el código aparece en el panel (modo demo) |
+
+## Varias empresas
+
+Una sola instalación atiende a todas las empresas cliente; cada una ve solo sus datos y tiene su propia
+cadena de evidencia.
+
+- **Plataforma** (`#/plataforma`): quien opera el servicio crea la empresa con su plan, su límite de
+  empleados y días de prueba. Se crean a la vez su primer administrador (contraseña temporal) y un kiosco
+  listo para la tablet. Ahí mismo se cambia el plan, se suspende una cuenta o se recupera el acceso de un
+  cliente. No muestra la evidencia de nadie, solo conteos.
+- **Usuarios**: correo y contraseña (scrypt), sesiones de 14 días que solo se guardan como hash. Roles
+  `admin` (además da de alta usuarios y kioscos) y `rh`. Con contraseña temporal hay que cambiarla antes
+  de ver nada. Altas, bajas y contraseñas restablecidas quedan en la bitácora.
+- **Kioscos**: cada uno tiene un enlace `#/kiosco?activar=…` que se abre una vez en la tablet.
+- **Límite del plan**: alta, importación y reactivación de empleados respetan `limite_empleados`.
+- **Suspender** una empresa bloquea su panel, sus kioscos y Mi checador; los datos se conservan.
 
 `SIMULAR_ANIO=2027` (en `server/.env`) calcula con el tope de 46 h para enseñar en demos cómo se verá 2027.
 
@@ -67,7 +84,8 @@ incluida la detección de una alteración directa en la base.
 ## Producción
 
 - `DATABASE_URL` para usar PostgreSQL real (el mismo esquema se aplica al arrancar).
-- Cambiar `APP_SECRET` y `RH_TOKEN`; quitar `SIMULAR_ANIO` y `MODO_DEMO`.
+- Cambiar `APP_SECRET`; definir `PLATAFORMA_CORREO` y `PLATAFORMA_CONTRASENA`; quitar `SIMULAR_ANIO` y `MODO_DEMO`.
+  (`RH_TOKEN` y `EMPRESA_ID` ya no se usan.)
 - `STORAGE_DIR` → reemplazar `src/lib/almacen.js` por S3 o similar.
 - `src/lib/notificador.js` → conectar WhatsApp Business o Twilio.
 
@@ -76,7 +94,7 @@ incluida la detección de una alteración directa en la base.
 1. Conectar WhatsApp Business o Twilio (hoy los mensajes se escriben en la consola).
 2. App de campo: modos 1-2-3, selfie + GPS solo al checar, sin conexión, visitas/rondines (Capacitor).
 3. Home office: iniciar/pausa/terminar web, desconexión documentada, expediente NOM-037.
-4. Usuarios con login y roles (RH, supervisor, trabajador) en lugar de tokens.
+4. Rol de supervisor (ve solo a su equipo) y recuperación de contraseña por correo.
 5. Sello de tiempo externo (NOM-151) del hash diario de la cadena.
 6. Alta masiva de plantilla desde Excel y convenio firmado al alta.
 7. Ajustar reportes cuando la STPS publique sus disposiciones en el DOF.

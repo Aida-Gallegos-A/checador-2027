@@ -20,6 +20,15 @@ export async function obtenerEmpresa(db, empresaId) {
   return empresa ?? null;
 }
 
+/** Empleados activos contra el límite del plan de la empresa. */
+export async function cupoEmpleados(db, empresa) {
+  const { rows: [{ activos }] } = await db.query(
+    `SELECT count(*)::int AS activos FROM empleados WHERE empresa_id = $1 AND activo`, [empresa.id],
+  );
+  const limite = empresa.limite_empleados;
+  return { activos, limite, libres: Math.max(0, limite - activos) };
+}
+
 export function semanaActual(empresa, fecha) {
   return lunesDe(fecha ?? fechaLocal(new Date(), empresa.zona_horaria));
 }

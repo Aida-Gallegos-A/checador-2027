@@ -18,11 +18,12 @@ export function rutasKiosco(db) {
     const token = req.get('x-kiosco-token');
     if (!token) return res.status(401).json({ error: 'Falta el token del kiosco' });
     const { rows: [centro] } = await db.query(
-      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa FROM centros c JOIN empresas e ON e.id = c.empresa_id
+      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa FROM centros c JOIN empresas e ON e.id = c.empresa_id
         WHERE c.token_kiosco_hash = $1`,
       [hashToken(token)],
     );
     if (!centro) return res.status(401).json({ error: 'Kiosco no reconocido' });
+    if (!centro.activa) return res.status(403).json({ error: 'La cuenta de esta empresa está suspendida' });
     req.centro = centro;
     next();
   });

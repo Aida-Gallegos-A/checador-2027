@@ -1,17 +1,20 @@
 import { crearDb } from './db.js';
 import { crearApp } from './app.js';
+import { asegurarUsuarioPlataforma, avisarAltaPendiente } from './routes/plataforma.js';
 
 const db = await crearDb();
 const puerto = Number(process.env.PORT ?? 3001);
 
 // Servidor nuevo y vacío: si así se configuró, se cargan los datos de demostración una sola vez.
 if (process.env.SEMBRAR_DEMO === 'true') {
+  const { sembrarDemo, asegurarAccesoDemo } = await import('./demo.js');
   const { rows: [existe] } = await db.query('SELECT id FROM empresas LIMIT 1');
-  if (!existe) {
-    const { sembrarDemo } = await import('./demo.js');
-    await sembrarDemo(db);
-  }
+  if (!existe) await sembrarDemo(db);
+  else await asegurarAccesoDemo(db);
 }
+// Usuario de quien opera la plataforma (PLATAFORMA_CORREO / PLATAFORMA_CONTRASENA).
+await asegurarUsuarioPlataforma(db);
+await avisarAltaPendiente(db);
 
 const servidor = crearApp(db).listen(puerto, () => {
   console.log(`Checador 2027 · API en http://localhost:${puerto}`);
