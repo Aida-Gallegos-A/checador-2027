@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calcularJornadas, calcularSemana, checadasEfectivas, inicioDelDiaLocal, lugarDe, lunesDe, reglaDelAnio, alertasSemana,
+  minutosDeRetardo, normalizarHora,
 } from '../src/lib/jornada.js';
 
 const Z = 'America/Mexico_City';
@@ -128,4 +129,26 @@ test('una corrección aprobada reemplaza al original sin borrarlo', () => {
   const efectivas = checadasEfectivas(eventos);
   assert.deepEqual(efectivas.map((c) => c.id), [3, 2]);
   assert.equal(efectivas[0].corregida, true);
+});
+
+test('hora de entrada: formatos que se aceptan', () => {
+  assert.equal(normalizarHora('9'), '09:00');
+  assert.equal(normalizarHora('9:5'), '09:05');
+  assert.equal(normalizarHora('09:30'), '09:30');
+  assert.equal(normalizarHora('9:30 pm'), '21:30');
+  assert.equal(normalizarHora('12:00 a.m.'), '00:00');
+  assert.equal(normalizarHora(0.375), '09:00', 'Excel guarda las horas como fracción del día');
+  assert.equal(normalizarHora(''), null);
+  assert.equal(normalizarHora('25:00'), undefined);
+  assert.equal(normalizarHora('13 pm'), undefined);
+  assert.equal(normalizarHora('mañana'), undefined);
+});
+
+test('retardo: dentro de la tolerancia no cuenta; pasándola se cuenta desde la hora de entrada', () => {
+  const f = '2027-01-05';
+  assert.equal(minutosDeRetardo(en(f, '09:15'), f, '09:00', 15, Z), null, 'exactamente 15 min = tolerado');
+  assert.equal(minutosDeRetardo(en(f, '09:16'), f, '09:00', 15, Z), 16);
+  assert.equal(minutosDeRetardo(en(f, '08:50'), f, '09:00', 15, Z), null, 'temprano');
+  assert.equal(minutosDeRetardo(en(f, '09:05'), f, '09:00', 0, Z), 5, 'sin tolerancia');
+  assert.equal(minutosDeRetardo(en(f, '11:00'), f, null, 15, Z), null, 'sin horario fijo no hay retardo');
 });

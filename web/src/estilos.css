@@ -346,3 +346,21 @@ td { font-variant-numeric: tabular-nums; }
   .usuario-nombre { display: none; }
   .usuario-boton { padding-right: 0.3rem; }
 }
+
+/* ---------- Revisión pedida por el trabajador ---------- */
+.kiosco-revision { width: min(560px, 100%); text-align: left; }
+.kiosco-revision input[type="time"] { font-size: 1.6rem; padding: 0.5rem 0.75rem; }
+.chips-motivo { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.chips-motivo legend { font-weight: 700; margin-bottom: 0.5rem; }
+.chips-motivo label {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.85rem; cursor: pointer; font-weight: 600;
+  border: 2px solid var(--borde); border-radius: 12px; background: var(--superficie);
+}
+.chips-motivo label.activo { border-color: var(--acento); background: var(--acento-suave); color: var(--acento); }
+.chips-motivo input { width: auto; accent-color: var(--acento); }
+.kiosco-listo .boton-secundario { margin-top: 1.25rem; }
+.mi-registros-abrir { width: 100%; margin: 0.5rem 0 1rem; }
+.mi-registros h2 { margin: 0; }
+.mi-registros .registros li { flex-wrap: wrap; }
+.tarjeta header .chip { margin-left: 0.5rem; }
+@media (max-width: 640px) { .chips-motivo { grid-template-columns: 1fr; } }

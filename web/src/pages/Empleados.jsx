@@ -4,7 +4,7 @@ import { MODALIDADES, rh } from '../api.js';
 import ImportarEmpleados from './ImportarEmpleados.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
-const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', pin: '', enviar_convenio: true };
+const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', pin: '', enviar_convenio: true };
 const ESTADO_CONVENIO = { firmado: 'Firmado', pendiente: 'Pendiente', rechazado: 'Tiene dudas', sin_enviar: 'Sin enviar' };
 const CLASE_CONVENIO = { firmado: 'firmada', pendiente: 'pendiente', rechazado: 'objetada', sin_enviar: 'sin_enviar' };
 
@@ -37,6 +37,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       } else {
         await rh.editarEmpleado(d.id, {
           nombre: d.nombre, puesto: d.puesto, telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
+          hora_entrada: d.hora_entrada ?? '',
         });
         await listo(`Cambios de ${d.nombre} guardados.`);
       }
@@ -126,7 +127,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                 <td>{e.numero}</td>
                 <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}<br /><span className="tenue">{e.puesto}</span></td>
                 <td>{MODALIDADES[e.modalidad]}</td>
-                <td>{JORNADAS[e.tipo_jornada]}</td>
+                <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}</td>
                 <td>{e.telefono ?? <span className="texto-critico">Falta</span>}</td>
                 <td>
                   {e.activo && (() => {
@@ -205,6 +206,10 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
           </select>
         </label>
       </div>
+      <label>Hora de entrada (para calcular retardos)
+        <input type="time" value={d.hora_entrada ?? ''} onChange={set('hora_entrada')} />
+        <small className="tenue">Déjala vacía si no tiene horario fijo (turnos rotativos, campo): así no se le marcan retardos.</small>
+      </label>
       {alta && (
         <label>PIN para el kiosco (opcional)
           <input value={d.pin} onChange={(e) => setForm({ ...form, datos: { ...d, pin: e.target.value.replace(/\D/g, '').slice(0, 4) } })}

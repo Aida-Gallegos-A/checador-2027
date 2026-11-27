@@ -4,14 +4,20 @@
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, sha256 } from '../lib/cadena.js';
-import { fechaLocal, JORNADA_DIARIA, lugarDe, lunesDe } from '../lib/jornada.js';
+import {
+  fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, lunesDe, minutosDeRetardo, normalizarHora, sumarDias,
+} from '../lib/jornada.js';
 import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, igualSeguro } from '../lib/seguridad.js';
 import { normalizarTelefono } from './rh.js';
 import { limitador } from '../lib/limitador.js';
 import {
-  obtenerEmpresa, secuenciaValida, semanasDeEmpleados, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
+  instanteLocal, listarCorrecciones, obtenerEmpresa, secuenciaValida, semanasDeEmpleados, solicitarCorreccion,
+  TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
 } from '../servicios.js';
+
+const DIAS_REVISION = 7;
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 const MODALIDADES_REMOTAS = ['home_office', 'hibrido'];
 const LUGARES = ['casa', 'otro'];
@@ -97,7 +103,7 @@ export function rutasYo(db) {
     const token = req.get('x-dispositivo-token');
     if (!token) return res.status(401).json({ error: 'Activa Mi checador con tu celular' });
     const { rows: [d] } = await db.query(
-      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono
+      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada
          FROM dispositivos d JOIN empleados e ON e.id = d.empleado_id
         WHERE d.token_hash = $1 AND d.revocado_en IS NULL AND e.activo`,
       [hashToken(token)],
@@ -136,6 +142,9 @@ export function rutasYo(db) {
         minutos_cerrados: jornadaHoy?.minutosTrabajados ?? 0,
         inicio: jornadaHoy?.entrada ?? null,
         jornada_diaria_min: (JORNADA_DIARIA[t.tipo_jornada] ?? 8) * 60,
+        hora_entrada: t.hora_entrada,
+        tolerancia_min: req.empresa.tolerancia_retardo_min,
+        retardo_min: jornadaHoy?.retardo_min ?? null,
       },
       semana: {
         lunes: s.lunes, total: s.semana.total, tope: s.semana.regla.topeSemanal,
@@ -177,7 +186,70 @@ export function rutasYo(db) {
       });
     });
     if (evento.error) return res.status(400).json({ error: evento.error });
-    res.status(201).json({ id: evento.id, tipo, hora: evento.hora, lugar: evento.datos.lugar, banderas: evento.datos.banderas });
+    const z = req.empresa.zona_horaria;
+    res.status(201).json({
+      id: evento.id, tipo, hora: evento.hora, lugar: evento.datos.lugar, banderas: evento.datos.banderas,
+      retardo_min: tipo === 'entrada' ? minutosDeRetardo(evento.hora, fechaLocal(evento.hora, z), t.hora_entrada, req.empresa.tolerancia_retardo_min, z) : null,
+    });
+  });
+
+  // ---------- Mis registros y revisiones ----------
+  // Los últimos 7 días: lo que cuenta (con correcciones aplicadas) y las revisiones que el trabajador pidió.
+  r.get('/registros', async (req, res) => {
+    const t = req.trabajador;
+    const z = req.empresa.zona_horaria;
+    const hoy = fechaLocal(new Date(), z);
+    const desde = sumarDias(hoy, -(DIAS_REVISION - 1));
+    const { rows } = await db.query(
+      `SELECT id, clase, hora, datos FROM bitacora
+        WHERE empresa_id = $1 AND empleado_id = $2 AND clase IN ('checada', 'correccion_aprobada') AND hora >= $3
+        ORDER BY hora, id`,
+      [t.empresa_id, t.id, inicioDelDiaLocal(desde, z)],
+    );
+    const reemplazadas = new Set(rows.filter((e) => e.clase === 'correccion_aprobada' && e.datos.reemplaza).map((e) => e.datos.reemplaza));
+    const correcciones = (await listarCorrecciones(db, t.empresa_id)).filter((c) => c.empleado_id === t.id && new Date(c.solicitada_en) >= inicioDelDiaLocal(desde, z));
+    const pendientePor = new Map(correcciones.filter((c) => c.estado === 'pendiente' && c.original).map((c) => [c.original.id, c]));
+    res.json({
+      desde, hoy, dias: DIAS_REVISION,
+      registros: rows.filter((e) => !reemplazadas.has(e.id)).map((e) => ({
+        id: e.id, tipo: e.datos.tipo, hora: e.hora, fecha: fechaLocal(e.hora, z), lugar: lugarDe(e),
+        corregido: e.clase === 'correccion_aprobada', revision_pendiente: pendientePor.has(e.id),
+      })),
+      revisiones: correcciones.map((c) => ({
+        id: c.id, tipo: c.tipo, hora_propuesta: c.hora_propuesta, motivo: c.motivo, estado: c.estado,
+        original: c.original ? { tipo: c.original.tipo, hora: c.original.hora } : null, comentario: c.decision?.comentario ?? null,
+      })),
+    });
+  });
+
+  // Pide a RH revisar un registro (hora equivocada) o agregar uno que faltó. Queda pendiente hasta que RH decida.
+  r.post('/correccion', async (req, res) => {
+    const t = req.trabajador;
+    const z = req.empresa.zona_horaria;
+    const { reemplaza = null, tipo, fecha, hora_local, motivo } = req.body ?? {};
+    const hl = normalizarHora(hora_local);
+    if (hl == null) return res.status(400).json({ error: 'Indica la hora correcta' });
+    let dia = fecha;
+    let tipoFinal = tipo;
+    if (reemplaza) {
+      const { rows: [orig] } = await db.query(
+        `SELECT id, hora, datos FROM bitacora WHERE id = $1 AND empresa_id = $2 AND empleado_id = $3 AND clase IN ('checada', 'correccion_aprobada')`,
+        [Number(reemplaza), t.empresa_id, t.id],
+      );
+      if (!orig) return res.status(404).json({ error: 'Registro no encontrado' });
+      dia = fechaLocal(orig.hora, z);
+      tipoFinal = orig.datos.tipo;
+    }
+    const hoy = fechaLocal(new Date(), z);
+    if (!FECHA.test(String(dia)) || dia > hoy || dia < sumarDias(hoy, -(DIAS_REVISION - 1))) {
+      return res.status(400).json({ error: `Solo puedes pedir revisión de los últimos ${DIAS_REVISION} días. Para algo anterior, habla con RH.` });
+    }
+    const r2 = await solicitarCorreccion(db, t.empresa_id, {
+      empleadoId: t.id, reemplaza, tipo: tipoFinal, hora: instanteLocal(dia, hl, z), motivo,
+      solicitadoPor: `${t.nombre} (desde Mi checador)`, origen: 'mi_checador',
+    });
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.status(201).json({ id: r2.id, estado: 'pendiente' });
   });
 
   // El trabajador desvincula su dispositivo (p. ej. computadora prestada).

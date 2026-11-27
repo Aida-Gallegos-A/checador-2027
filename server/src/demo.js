@@ -27,18 +27,18 @@ export async function sembrarDemo(db) {
   );
 
   const personas = [
-    { numero: '001', nombre: 'Juan Pérez', puesto: 'Almacenista', modalidad: 'presencial', pin: '1234', telefono: '+525500000001' },
-    { numero: '002', nombre: 'Ana López', puesto: 'Recepcionista', modalidad: 'presencial', pin: '5678', telefono: '+525500000002' },
+    { numero: '001', nombre: 'Juan Pérez', puesto: 'Almacenista', modalidad: 'presencial', pin: '1234', telefono: '+525500000001', hora_entrada: '08:00' },
+    { numero: '002', nombre: 'Ana López', puesto: 'Recepcionista', modalidad: 'presencial', pin: '5678', telefono: '+525500000002', hora_entrada: '08:30' },
     { numero: '003', nombre: 'Pedro Ramírez', puesto: 'Guardia (12x12)', modalidad: 'campo', pin: '4321', telefono: '+525500000003' },
-    { numero: '004', nombre: 'María Torres', puesto: 'Analista', modalidad: 'home_office', pin: '8765', telefono: '+525500000004' },
-    { numero: '005', nombre: 'Luis Navarro', puesto: 'Contador', modalidad: 'hibrido', pin: '2468', telefono: '+525500000005' },
+    { numero: '004', nombre: 'María Torres', puesto: 'Analista', modalidad: 'home_office', pin: '8765', telefono: '+525500000004', hora_entrada: '09:00' },
+    { numero: '005', nombre: 'Luis Navarro', puesto: 'Contador', modalidad: 'hibrido', pin: '2468', telefono: '+525500000005', hora_entrada: '09:00' },
   ];
   const emp = {};
   for (const p of personas) {
     const { rows: [r] } = await db.query(
-      `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, pin_indice)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [E, p.numero, p.nombre, p.puesto, p.telefono, p.modalidad, indicePin(E, p.pin)],
+      `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, pin_indice, hora_entrada)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [E, p.numero, p.nombre, p.puesto, p.telefono, p.modalidad, indicePin(E, p.pin), p.hora_entrada ?? null],
     );
     emp[p.pin] = r.id;
     await db.transaction((tx) => agregarEvento(tx, {
@@ -155,11 +155,11 @@ export async function sembrarDemo(db) {
       datos: { tipo: 'salida', reemplaza: null, motivo: 'Olvidé checar al salir, me fui a las 6 pm', solicitado_por: 'Ana López' },
     }));
   }
-  // Corrección pendiente: Juan dice que el martes pasado llegó a las 8:00, no a las 8:12.
+  // Corrección pendiente: desde el kiosco, Juan pide que su entrada del martes pasado (8:12) quede a las 8:00.
   const martesPasado = sumarDias(lunesPasado, 1);
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: E, empleado_id: emp['1234'], clase: 'correccion_solicitada', hora: en(martesPasado, '08:00'),
-    datos: { tipo: 'entrada', reemplaza: ids[`1234:${martesPasado}:entrada`], motivo: 'La tablet no reconoció mi PIN a la primera; llegué a las 8:00', solicitado_por: 'Juan Pérez' },
+    datos: { tipo: 'entrada', reemplaza: ids[`1234:${martesPasado}:entrada`], motivo: 'El PIN no entró a la primera', solicitado_por: 'Juan Pérez (desde el kiosco Oficina central)', origen: 'kiosco' },
   }));
 
   // Firmas de la semana pasada: Juan firma, María objeta, Ana y Pedro pendientes.

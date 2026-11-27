@@ -57,6 +57,39 @@ export function inicioDelDiaLocal(fecha, zona = 'America/Mexico_City') {
 
 const horas = (min) => Math.round((min / 60) * 100) / 100;
 
+// ---------- Retardos ----------
+
+/** "9", "9:5", "09:05", "9:05 am", "21:30", fracción de día de Excel (0.375) → "HH:MM". Vacío → null, inválido → undefined. */
+export function normalizarHora(v) {
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  if (typeof v === 'number' && v >= 0 && v < 1) {
+    const min = Math.round(v * 1440);
+    return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+  }
+  const m = /^(\d{1,2})(?::(\d{1,2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?)?$/i.exec(String(v).trim());
+  if (!m) return undefined;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  const ampm = m[3]?.toLowerCase().replace(/[.\s]/g, '');
+  if (ampm && (h < 1 || h > 12)) return undefined;
+  if (ampm === 'pm' && h < 12) h += 12;
+  if (ampm === 'am' && h === 12) h = 0;
+  if (h > 23 || min > 59) return undefined;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+/**
+ * Minutos de retardo de una entrada, contados desde la hora de entrada programada.
+ * Llegar dentro de la tolerancia (p. ej. 15 min) no es retardo → null. Sin horario fijo → null.
+ */
+export function minutosDeRetardo(entrada, fecha, horaEntrada, tolerancia, zona = 'America/Mexico_City') {
+  if (!horaEntrada || !entrada) return null;
+  const [h, m] = horaEntrada.split(':').map(Number);
+  const programada = inicioDelDiaLocal(fecha, zona).getTime() + (h * 60 + m) * 60000;
+  const tarde = Math.floor((new Date(entrada).getTime() - programada) / 60000);
+  return tarde > (tolerancia ?? 0) ? tarde : null;
+}
+
 // ---------- Checadas efectivas ----------
 
 /**

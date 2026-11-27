@@ -13,6 +13,7 @@ const ENCABEZADOS = {
   modalidad: ['modalidad', 'tipo', 'esquema', 'modalidad de trabajo', 'tipo de trabajo'],
   jornada: ['jornada', 'tipo de jornada', 'turno'],
   pin: ['pin', 'nip', 'clave kiosco', 'pin kiosco'],
+  hora_entrada: ['hora de entrada', 'hora entrada', 'entrada', 'horario', 'horario de entrada'],
 };
 
 function campoDe(encabezado) {
@@ -25,7 +26,10 @@ function campoDe(encabezado) {
 }
 
 /** Celda → texto. Las fechas o números raros se convierten a texto tal cual. */
-const celda = (v) => (v === null || v === undefined ? '' : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim());
+// Excel guarda una hora sola (8:00) como fecha del 30/12/1899: se convierte a "08:00".
+const celda = (v) => (v === null || v === undefined ? ''
+  : v instanceof Date ? (v.getUTCFullYear() < 1901 ? v.toISOString().slice(11, 16) : v.toISOString().slice(0, 10))
+    : String(v).trim());
 
 /**
  * Lee un archivo .xlsx o .csv y devuelve las filas con los campos reconocidos.
@@ -101,11 +105,11 @@ const titulo = (value) => ({ value, fontWeight: 'bold', backgroundColor: '#123D3
 const txt = (value) => ({ value: value ?? '', type: String, format: '@' });
 
 export async function descargarPlantilla() {
-  const encabezados = ['Número', 'Nombre', 'Puesto', 'Teléfono', 'Modalidad', 'Jornada', 'PIN'];
+  const encabezados = ['Número', 'Nombre', 'Puesto', 'Teléfono', 'Modalidad', 'Jornada', 'PIN', 'Hora de entrada'];
   const ejemplos = [
-    ['005', 'Laura Méndez Ruiz', 'Guardia', '55 1234 5678', 'Campo', 'Diurna', ''],
-    ['006', 'Carlos Ortiz Peña', 'Almacenista', '5598765432', 'Presencial', 'Nocturna', ''],
-    ['007', 'Sofía Herrera Gil', 'Analista', '+52 33 1111 2222', 'Home office', 'Diurna', ''],
+    ['005', 'Laura Méndez Ruiz', 'Guardia', '55 1234 5678', 'Campo', 'Diurna', '', ''],
+    ['006', 'Carlos Ortiz Peña', 'Almacenista', '5598765432', 'Presencial', 'Nocturna', '', '22:00'],
+    ['007', 'Sofía Herrera Gil', 'Analista', '+52 33 1111 2222', 'Home office', 'Diurna', '', '09:00'],
   ];
   const instrucciones = [
     [titulo('Cómo llenar la plantilla')],
@@ -117,12 +121,13 @@ export async function descargarPlantilla() {
     ['6. PIN: 4 dígitos para el kiosco. Déjalo vacío y el sistema genera uno distinto para cada quien.'],
     ['7. Si un número de empleado ya existe, se actualizan sus datos (su PIN no cambia).'],
     ['8. Para que no se pierdan los ceros a la izquierda (005), las columnas Número y PIN de esta plantilla ya son de texto.'],
+    ['9. Hora de entrada: a qué hora entra (por ejemplo 08:00 o 22:00). Con ella se marcan los retardos según la tolerancia de tu empresa. Déjala vacía si no tiene horario fijo.'],
   ];
   await writeXlsxFile([
     {
       sheet: 'Empleados',
-      data: [encabezados.map(titulo), ...ejemplos.map((f) => f.map(txt)), ...Array.from({ length: 200 }, () => [txt(''), null, null, txt(''), null, null, txt('')])],
-      columns: [{ width: 12 }, { width: 32 }, { width: 20 }, { width: 18 }, { width: 16 }, { width: 12 }, { width: 8 }],
+      data: [encabezados.map(titulo), ...ejemplos.map((f) => f.map(txt)), ...Array.from({ length: 200 }, () => [txt(''), null, null, txt(''), null, null, txt(''), txt('')])],
+      columns: [{ width: 12 }, { width: 32 }, { width: 20 }, { width: 18 }, { width: 16 }, { width: 12 }, { width: 8 }, { width: 16 }],
       stickyRowsCount: 1,
     },
     { sheet: 'Instrucciones', data: instrucciones, columns: [{ width: 110 }] },

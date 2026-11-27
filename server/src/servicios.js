@@ -1,8 +1,9 @@
 // Consultas de negocio sobre la bitácora. Todo estado (correcciones, firmas) se deriva de eventos.
 import {
   alertasSemana, calcularJornadas, calcularSemana, checadasEfectivas,
-  fechaLocal, inicioDelDiaLocal, LUGARES_REMOTOS, lunesDe, sumarDias, UMBRAL_NOM037,
+  fechaLocal, inicioDelDiaLocal, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
+import { agregarEvento } from './lib/cadena.js';
 
 export const TIPOS_CHECADA = ['entrada', 'salida_comida', 'regreso_comida', 'salida'];
 
@@ -63,8 +64,13 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     const propios = eventos.filter((e) => e.empleado_id === emp.id);
     const checadas = checadasEfectivas(propios);
     const { jornadas: todas, sueltas } = calcularJornadas(checadas, empresa.zona_horaria);
-    const jornadas = todas.filter((j) => j.fecha >= lunes && j.fecha <= domingo);
+    const jornadas = todas.filter((j) => j.fecha >= lunes && j.fecha <= domingo).map((j) => ({
+      ...j, retardo_min: minutosDeRetardo(j.entrada, j.fecha, emp.hora_entrada, empresa.tolerancia_retardo_min, empresa.zona_horaria),
+    }));
     const semana = calcularSemana(jornadas, { anio, tipoJornada: emp.tipo_jornada });
+    const conRetardo = jornadas.filter((j) => j.retardo_min);
+    semana.retardos = conRetardo.length;
+    semana.minutosRetardo = conRetardo.reduce((n, j) => n + j.retardo_min, 0);
     const banderas = propios
       .filter((e) => fechaLocal(e.hora, empresa.zona_horaria) >= lunes && fechaLocal(e.hora, empresa.zona_horaria) <= domingo)
       .flatMap((e) => (e.datos.banderas ?? []).map((b) => ({ bandera: b, evento: e.id, hora: e.hora })));
@@ -107,7 +113,7 @@ export async function remotoUltimasSemanas(db, empresa, empleados, lunes, semana
 
 export async function empleadosActivos(db, empresaId) {
   const { rows } = await db.query(
-    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, activo
+    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, activo
        FROM empleados WHERE empresa_id = $1 AND activo ORDER BY nombre`,
     [empresaId],
   );
@@ -136,6 +142,45 @@ export function tiposPermitidos(ultimoTipo) {
 
 // ---------- Correcciones ----------
 
+export const ORIGENES_CORRECCION = ['rh', 'kiosco', 'mi_checador'];
+
+/** Hora local "HH:MM" de una fecha local → instante. */
+export function instanteLocal(fecha, horaLocal, zona) {
+  const [h, m] = horaLocal.split(':').map(Number);
+  return new Date(inicioDelDiaLocal(fecha, zona).getTime() + (h * 60 + m) * 60000);
+}
+
+/**
+ * Registra una solicitud de corrección (queda pendiente hasta que RH la apruebe o rechace).
+ * La usan RH, el kiosco y Mi checador; `origen` deja constancia de quién la pidió y desde dónde.
+ * Devuelve { id } o { status, error }.
+ */
+export async function solicitarCorreccion(db, empresaId, { empleadoId, reemplaza = null, tipo, hora, motivo, solicitadoPor, origen = 'rh' }) {
+  const horaProp = new Date(hora);
+  if (!TIPOS_CHECADA.includes(tipo)) return { status: 400, error: 'Tipo inválido' };
+  if (Number.isNaN(+horaProp)) return { status: 400, error: 'Hora inválida' };
+  if (horaProp > new Date()) return { status: 400, error: 'No se pueden registrar horas futuras' };
+  if (!motivo?.trim() || !solicitadoPor?.trim()) return { status: 400, error: 'motivo y solicitado_por son obligatorios' };
+  if (motivo.trim().length > 500) return { status: 400, error: 'El motivo es demasiado largo (máximo 500 caracteres)' };
+
+  const { rows: [emp] } = await db.query(`SELECT id FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(empleadoId), empresaId]);
+  if (!emp) return { status: 404, error: 'Empleado no encontrado' };
+  if (reemplaza) {
+    const { rows: [orig] } = await db.query(
+      `SELECT id FROM bitacora WHERE id = $1 AND empresa_id = $2 AND empleado_id = $3 AND clase IN ('checada', 'correccion_aprobada')`,
+      [Number(reemplaza), empresaId, emp.id],
+    );
+    if (!orig) return { status: 400, error: 'La checada a reemplazar no existe o no es de este empleado' };
+    const pendiente = (await listarCorrecciones(db, empresaId, 'pendiente')).find((c) => c.original?.id === Number(reemplaza));
+    if (pendiente) return { status: 409, error: 'Ya hay una revisión pendiente para este registro' };
+  }
+  const evento = await db.transaction((tx) => agregarEvento(tx, {
+    empresa_id: empresaId, empleado_id: emp.id, clase: 'correccion_solicitada', hora: horaProp,
+    datos: { tipo, reemplaza: reemplaza ? Number(reemplaza) : null, motivo: motivo.trim(), solicitado_por: solicitadoPor.trim(), origen },
+  }));
+  return { id: evento.id };
+}
+
 export async function listarCorrecciones(db, empresaId, estado) {
   const { rows } = await db.query(
     `SELECT s.id, s.empleado_id, e.nombre AS empleado, s.hora AS hora_propuesta, s.hora_servidor AS solicitada_en,
@@ -159,6 +204,7 @@ export async function listarCorrecciones(db, empresaId, estado) {
     hora_propuesta: r.hora_propuesta,
     motivo: r.datos.motivo,
     solicitado_por: r.datos.solicitado_por,
+    origen: r.datos.origen ?? 'rh',
     solicitada_en: r.solicitada_en,
     original: r.datos.reemplaza ? { id: r.datos.reemplaza, tipo: r.tipo_original, hora: r.hora_original } : null,
     estado: r.decision === 'correccion_aprobada' ? 'aprobada' : r.decision === 'correccion_rechazada' ? 'rechazada' : 'pendiente',

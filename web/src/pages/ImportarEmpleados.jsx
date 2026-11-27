@@ -4,7 +4,7 @@ import { MODALIDADES, rh } from '../api.js';
 import { descargarPines, descargarPlantilla, leerArchivoEmpleados } from '../excel.js';
 
 const ACCION = { crear: 'Nuevo', actualizar: 'Actualizar', sin_cambios: 'Sin cambios', error: 'Con error' };
-const CAMPOS = { nombre: 'nombre', puesto: 'puesto', telefono: 'teléfono', modalidad: 'modalidad', tipo_jornada: 'jornada' };
+const CAMPOS = { nombre: 'nombre', puesto: 'puesto', telefono: 'teléfono', modalidad: 'modalidad', tipo_jornada: 'jornada', hora_entrada: 'hora de entrada' };
 
 export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
   const [paso, setPaso] = useState('archivo'); // archivo | revision | listo

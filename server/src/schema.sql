@@ -144,6 +144,12 @@ CREATE TABLE IF NOT EXISTS sesiones (
   revocada_en  timestamptz
 );
 
+-- ---------- Retardos ----------
+-- Hora de entrada de cada trabajador (HH:MM, hora local; vacía = sin horario fijo, no se calculan retardos)
+-- y minutos de tolerancia de la empresa: llegar dentro de la tolerancia no es retardo.
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS tolerancia_retardo_min int NOT NULL DEFAULT 15;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS hora_entrada text;
+
 CREATE INDEX IF NOT EXISTS bitacora_empleado_hora ON bitacora (empresa_id, empleado_id, clase, hora);
 CREATE INDEX IF NOT EXISTS bitacora_empresa_id ON bitacora (empresa_id, id);
 

@@ -55,7 +55,11 @@ export const kiosco = {
   info: () => pedir('GET', '/kiosco/info', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   identificar: (pin) => pedir('POST', '/kiosco/identificar', { body: { pin }, headers: { 'x-kiosco-token': tokens.kiosco() } }),
   checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
+  correccion: (datos) => pedir('POST', '/kiosco/correccion', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
 };
+
+/** Motivos frecuentes para pedir revisión de una checada. */
+export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar'];
 
 export const rh = {
   usuarios: () => pedir('GET', '/rh/usuarios', { headers: rhHeaders() }),
@@ -105,6 +109,8 @@ export const yo = {
   estado: () => pedir('GET', '/yo', { headers: yoHeaders() }),
   checar: (tipo, lugar) => pedir('POST', '/yo/checar', { body: { tipo, lugar, hora_dispositivo: new Date().toISOString() }, headers: yoHeaders() }),
   salir: () => pedir('POST', '/yo/salir', { headers: yoHeaders() }),
+  registros: () => pedir('GET', '/yo/registros', { headers: yoHeaders() }),
+  correccion: (body) => pedir('POST', '/yo/correccion', { body, headers: yoHeaders() }),
 };
 
 export const convenios = {
@@ -124,6 +130,10 @@ const ZONA = 'America/Mexico_City';
 export const hora = (d) => new Date(d).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', timeZone: ZONA });
 export const fechaCorta = (f) => new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const fechaHora = (d) => new Date(d).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: ZONA });
+/** "HH:MM" en hora de la Ciudad de México (para <input type="time">). */
+export const horaInput = (d) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: ZONA }).format(new Date(d));
+/** Retardo en texto: "22 min" o "1 h 05 min". */
+export const minutosTexto = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`);
 export const sumarDias = (f, n) => { const d = new Date(`${f}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 export const h = (n) => `${Number(n).toLocaleString('es-MX', { maximumFractionDigits: 2 })} h`;
 

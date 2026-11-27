@@ -320,6 +320,77 @@ test('Mi checador (híbrido): vincular dispositivo por WhatsApp y registrar desd
   assert.equal((await api('GET', '/yo', YO)).status, 401);
 });
 
+test('retardos con tolerancia y revisión pedida por el propio trabajador (kiosco y Mi checador)', async () => {
+  const partesMX = (d) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Mexico_City', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).formatToParts(d).map((p) => [p.type, p.value]));
+  const horaMX = (d) => { const p = partesMX(d); return `${p.hour}:${p.minute}`; };
+  const fechaMX = (d) => { const p = partesMX(d); return `${p.year}-${p.month}-${p.day}`; };
+
+  // Tolerancia de la empresa: 15 min por omisión, configurable de 0 a 120.
+  assert.equal((await api('GET', '/rh/empresa', RH)).body.tolerancia_retardo_min, 15);
+  assert.equal((await api('PATCH', '/rh/empresa', RH, { tolerancia_retardo_min: 200 })).status, 400);
+  assert.equal((await api('PATCH', '/rh/empresa', RH, { tolerancia_retardo_min: 10 })).status, 200);
+
+  assert.equal((await api('POST', '/rh/empleados', RH, { numero: '40', nombre: 'X', modalidad: 'presencial', hora_entrada: '25:00' })).status, 400);
+  const alta = await api('POST', '/rh/empleados', RH, {
+    numero: '40', nombre: 'Eva Ríos', modalidad: 'presencial', hora_entrada: '0:00', pin: '4040', telefono: '5544445555', enviar_convenio: false,
+  });
+  assert.equal(alta.status, 201);
+  assert.equal(alta.body.hora_entrada, '00:00');
+
+  // Entra hoy: con horario de 00:00 y 10 min de tolerancia, el retardo son los minutos desde medianoche.
+  const k = await api('POST', '/kiosco/checar', KIOSCO, { pin: '4040', tipo: 'entrada', foto: FOTO });
+  assert.equal(k.status, 201);
+  const p = partesMX(new Date(k.body.hora));
+  const minutos = Number(p.hour) * 60 + Number(p.minute);
+  if (minutos > 10) assert.equal(k.body.retardo_min, minutos);
+  else assert.equal(k.body.retardo_min, null);
+  const res = await api('GET', '/rh/resumen', RH);
+  assert.equal(res.body.empleados.find((f) => f.empleado.id === alta.body.id).semana.retardos, minutos > 10 ? 1 : 0);
+  assert.equal(res.body.indicadores.tolerancia_retardo_min, 10);
+
+  // Desde el kiosco, justo después: "el PIN no entró a la primera".
+  const unaAntes = horaMX(new Date(Date.parse(k.body.hora) - 5 * 60000));
+  const { rows: [deJuan] } = await db.query(`SELECT id FROM bitacora WHERE empleado_id = 1 AND clase = 'checada' ORDER BY id DESC LIMIT 1`);
+  assert.equal((await api('POST', '/kiosco/correccion', KIOSCO, { pin: '4040', reemplaza: deJuan.id, hora_local: unaAntes, motivo: 'x' })).status, 400, 'solo su propia checada');
+  assert.equal((await api('POST', '/kiosco/correccion', KIOSCO, { pin: '4040', reemplaza: k.body.id, hora_local: unaAntes })).status, 400, 'sin motivo');
+  const c1 = await api('POST', '/kiosco/correccion', KIOSCO, { pin: '4040', reemplaza: k.body.id, hora_local: unaAntes, motivo: 'El PIN no entró a la primera' });
+  assert.equal(c1.status, 201);
+  assert.equal((await api('POST', '/kiosco/correccion', KIOSCO, { pin: '4040', reemplaza: k.body.id, hora_local: unaAntes, motivo: 'otra vez' })).status, 409);
+  const pend = (await api('GET', '/rh/correcciones?estado=pendiente', RH)).body.find((c) => c.id === c1.body.id);
+  assert.equal(pend.origen, 'kiosco');
+  assert.match(pend.solicitado_por, /Eva Ríos \(desde el kiosco Entrada\)/);
+  assert.equal(pend.original.id, k.body.id);
+
+  // Mi checador: ve sus registros con la revisión pendiente y pide agregar una salida que olvidó ayer.
+  const sol = await api('POST', '/yo/activar/solicitar', JSON_, { telefono: '5544445555' });
+  const act = await api('POST', '/yo/activar/confirmar', JSON_, { telefono: '5544445555', codigo: sol.body.codigo_demo });
+  const YO = { 'x-dispositivo-token': act.body.token, ...JSON_ };
+  let mis = (await api('GET', '/yo/registros', YO)).body;
+  assert.equal(mis.registros.find((r) => r.id === k.body.id).revision_pendiente, true);
+  assert.equal(mis.revisiones.length, 1);
+
+  const ayer = fechaMX(new Date(Date.now() - 86400000));
+  const c2 = await api('POST', '/yo/correccion', YO, { tipo: 'salida', fecha: ayer, hora_local: '18:00', motivo: 'Olvidé checar mi salida' });
+  assert.equal(c2.status, 201);
+  const hace10 = fechaMX(new Date(Date.now() - 10 * 86400000));
+  assert.equal((await api('POST', '/yo/correccion', YO, { tipo: 'salida', fecha: hace10, hora_local: '18:00', motivo: 'x' })).status, 400, 'solo 7 días');
+  assert.equal((await api('POST', '/yo/correccion', YO, { reemplaza: deJuan.id, hora_local: '09:00', motivo: 'x' })).status, 404, 'no puede tocar registros de otros');
+  assert.equal((await api('GET', '/rh/correcciones?estado=pendiente', RH)).body.find((c) => c.id === c2.body.id).origen, 'mi_checador');
+
+  // RH aprueba la del kiosco: el registro queda corregido y el original se conserva en la bitácora.
+  assert.equal((await api('POST', `/rh/correcciones/${c1.body.id}/decidir`, RH, { aprobar: true })).status, 200);
+  mis = (await api('GET', '/yo/registros', YO)).body;
+  assert.ok(mis.registros.some((r) => r.corregido && r.tipo === 'entrada'));
+  assert.ok(!mis.registros.some((r) => r.id === k.body.id), 'el original ya no cuenta');
+  assert.equal(mis.revisiones.find((r) => r.id === c1.body.id).estado, 'aprobada');
+  const { rows: [decision] } = await db.query(`SELECT datos FROM bitacora WHERE clase = 'correccion_aprobada' AND (datos->>'correccion_id')::int = $1`, [c1.body.id]);
+  assert.equal(decision.datos.decidido_por, 'Rocío RH', 'sin nombre en pantalla, decide el usuario de la sesión');
+
+  await api('PATCH', '/rh/empresa', RH, { tolerancia_retardo_min: 15 });
+});
+
 test('varias empresas: la plataforma abre una cuenta y cada empresa ve solo lo suyo', async () => {
   // Acceso: sin sesión, contraseña mala, correo inexistente, RH en la plataforma.
   assert.equal((await api('GET', '/rh/resumen', JSON_)).status, 401);

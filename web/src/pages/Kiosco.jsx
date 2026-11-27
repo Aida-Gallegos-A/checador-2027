@@ -1,9 +1,9 @@
 // Kiosco presencial: tipo de registro → PIN → "Hola, nombre" + cámara con cuenta regresiva → confirmación.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ErrorApi, hora, kiosco, TIPOS, tokens } from '../api.js';
+import { ErrorApi, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
 
 const INACTIVIDAD_MS = 20_000;
-const CONFIRMACION_MS = 2_500;
+const CONFIRMACION_MS = 6_000; // da tiempo de tocar "Pedir revisión"
 
 /** El enlace de configuración (#/kiosco?activar=…) deja guardado el token en la tablet y se quita de la barra. */
 function tomarEnlaceDeActivacion() {
@@ -50,7 +50,7 @@ export default function Kiosco() {
   }, [paso, pin, reiniciar]);
 
   useEffect(() => {
-    if (paso !== 'listo') return;
+    if (paso !== 'listo' && paso !== 'revision_enviada') return;
     const t = setTimeout(reiniciar, CONFIRMACION_MS);
     return () => clearTimeout(t);
   }, [paso, reiniciar]);
@@ -147,9 +147,71 @@ export default function Kiosco() {
           <h1>{TIPOS[resultado.tipo]} registrada</h1>
           <p className="kiosco-hora">{hora(resultado.hora)}</p>
           <p>{resultado.empleado.nombre}</p>
+          {resultado.retardo_min && <p className="kiosco-aviso">Entrada con retardo de {minutosTexto(resultado.retardo_min)}.</p>}
+          <button className="boton-secundario" onClick={() => setPaso('revision')}>¿La hora no es correcta? Pedir revisión</button>
+        </section>
+      )}
+
+      {paso === 'revision' && resultado && (
+        <Revision resultado={resultado} pin={pin} onCancelar={reiniciar} onEnviada={() => setPaso('revision_enviada')} />
+      )}
+
+      {paso === 'revision_enviada' && (
+        <section className="kiosco-centro kiosco-listo">
+          <div className="palomita" aria-hidden>✓</div>
+          <h1>Revisión enviada a RH</h1>
+          <p>Tu registro de las {hora(resultado.hora)} se conserva. Si RH aprueba la revisión, se corrige; lo verás en tu resumen semanal.</p>
         </section>
       )}
     </main>
+  );
+}
+
+/** El trabajador pide que RH revise la hora de la checada que acaba de hacer. */
+function Revision({ resultado, pin, onCancelar, onEnviada }) {
+  const [horaReal, setHoraReal] = useState(() => horaInput(resultado.hora));
+  const [motivo, setMotivo] = useState(MOTIVOS_REVISION[0]);
+  const [otro, setOtro] = useState('');
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  // Si nadie termina la revisión, el kiosco vuelve al inicio.
+  useEffect(() => { const t = setTimeout(onCancelar, 90_000); return () => clearTimeout(t); }, [onCancelar]);
+
+  async function enviar(e) {
+    e.preventDefault();
+    setOcupado(true); setError(null);
+    try {
+      await kiosco.correccion({ pin, reemplaza: resultado.id, hora_local: horaReal, motivo: motivo === 'otro' ? otro : motivo });
+      onEnviada();
+    } catch (err) { setError(err.message); setOcupado(false); }
+  }
+
+  return (
+    <section className="kiosco-centro">
+      <p className="sobretitulo">{TIPOS[resultado.tipo]} · {resultado.empleado.nombre}</p>
+      <h1>Pedir revisión</h1>
+      <p>Se registró a las <strong>{hora(resultado.hora)}</strong>. RH revisará tu solicitud; el registro original no se borra.</p>
+      <form className="formulario kiosco-revision" onSubmit={enviar}>
+        <label>¿A qué hora llegaste realmente?
+          <input type="time" required value={horaReal} onChange={(e) => setHoraReal(e.target.value)} />
+        </label>
+        <fieldset className="chips-motivo">
+          <legend>¿Qué pasó?</legend>
+          {[...MOTIVOS_REVISION, 'otro'].map((m) => (
+            <label key={m} className={motivo === m ? 'activo' : ''}>
+              <input type="radio" name="motivo" checked={motivo === m} onChange={() => setMotivo(m)} /> {m === 'otro' ? 'Otro motivo' : m}
+            </label>
+          ))}
+        </fieldset>
+        {motivo === 'otro' && <input required value={otro} onChange={(e) => setOtro(e.target.value)} placeholder="Cuéntanos qué pasó" maxLength={300} autoFocus />}
+        {error && <p className="kiosco-error">{error}</p>}
+        <div className="acciones">
+          <button className="boton boton-grande" disabled={ocupado}>{ocupado ? 'Enviando…' : 'Enviar a RH'}</button>
+          <button type="button" className="boton-secundario boton-grande" onClick={onCancelar}>Cancelar</button>
+        </div>
+      </form>
+    </section>
   );
 }
 

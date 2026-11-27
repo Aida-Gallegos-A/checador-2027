@@ -3,7 +3,10 @@ import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
 import { guardarFoto } from '../lib/almacen.js';
 import { hashToken, indicePin } from '../lib/seguridad.js';
-import { secuenciaValida, TIPOS_CHECADA, tiposPermitidos, ultimaChecada } from '../servicios.js';
+import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js';
+import {
+  instanteLocal, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
+} from '../servicios.js';
 
 const DESFASE_MAX_MS = 5 * 60 * 1000;
 const INTENTOS_MAX = 10;
@@ -18,7 +21,8 @@ export function rutasKiosco(db) {
     const token = req.get('x-kiosco-token');
     if (!token) return res.status(401).json({ error: 'Falta el token del kiosco' });
     const { rows: [centro] } = await db.query(
-      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa FROM centros c JOIN empresas e ON e.id = c.empresa_id
+      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa, e.zona_horaria, e.tolerancia_retardo_min
+         FROM centros c JOIN empresas e ON e.id = c.empresa_id
         WHERE c.token_kiosco_hash = $1`,
       [hashToken(token)],
     );
@@ -38,7 +42,7 @@ export function rutasKiosco(db) {
     const pin = String(req.body?.pin ?? '');
     const { rows: [emp] } = /^\d{4,8}$/.test(pin)
       ? await db.query(
-        `SELECT id, nombre, modalidad FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
+        `SELECT id, nombre, modalidad, hora_entrada FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
         [req.centro.empresa_id, indicePin(req.centro.empresa_id, pin)],
       )
       : { rows: [] };
@@ -102,6 +106,7 @@ export function rutasKiosco(db) {
       });
     });
 
+    const c = req.centro;
     res.status(201).json({
       id: evento.id,
       tipo,
@@ -109,7 +114,33 @@ export function rutasKiosco(db) {
       empleado: { id: emp.id, nombre: emp.nombre },
       banderas,
       hash: evento.hash,
+      retardo_min: tipo === 'entrada'
+        ? minutosDeRetardo(evento.hora, fechaLocal(evento.hora, c.zona_horaria), emp.hora_entrada, c.tolerancia_retardo_min, c.zona_horaria)
+        : null,
     });
+  });
+
+  // Justo después de checar, el trabajador puede pedir que RH revise la hora (p. ej. el PIN no entró a la primera).
+  // Solo sobre la checada que acaba de hacer (últimos 15 min) y con su PIN otra vez. Queda pendiente de aprobación.
+  r.post('/correccion', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const { reemplaza, hora_local, motivo } = req.body ?? {};
+    const { rows: [orig] } = await db.query(
+      `SELECT id, hora, datos FROM bitacora
+        WHERE id = $1 AND empresa_id = $2 AND empleado_id = $3 AND clase = 'checada' AND hora_servidor > now() - interval '15 minutes'`,
+      [Number(reemplaza), req.centro.empresa_id, emp.id],
+    );
+    if (!orig) return res.status(400).json({ error: 'Solo puedes pedir revisión de la checada que acabas de hacer. Para otra, avisa a RH.' });
+    if (normalizarHora(hora_local) == null) return res.status(400).json({ error: 'Indica la hora correcta' });
+    const hora = instanteLocal(fechaLocal(orig.hora, req.centro.zona_horaria), normalizarHora(hora_local), req.centro.zona_horaria);
+    if (Math.abs(hora - new Date(orig.hora)) > 3 * 3600 * 1000) return res.status(400).json({ error: 'La hora debe estar cerca de la que se registró (máximo 3 horas de diferencia)' });
+    const r2 = await solicitarCorreccion(db, req.centro.empresa_id, {
+      empleadoId: emp.id, reemplaza: orig.id, tipo: orig.datos.tipo, hora, motivo,
+      solicitadoPor: `${emp.nombre} (desde el kiosco ${req.centro.nombre})`, origen: 'kiosco',
+    });
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.status(201).json({ id: r2.id, estado: 'pendiente', hora_propuesta: hora });
   });
 
   return r;

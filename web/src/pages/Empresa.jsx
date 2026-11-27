@@ -15,7 +15,11 @@ export default function Empresa({ onCambio, onAviso }) {
     e.preventDefault();
     setOcupado(true); setError(null);
     try {
-      setD(await rh.guardarEmpresa({ nombre: d.nombre, rfc: d.rfc ?? '', domicilio: d.domicilio ?? '', correo_privacidad: d.correo_privacidad ?? '' }));
+      const guardada = await rh.guardarEmpresa({
+        nombre: d.nombre, rfc: d.rfc ?? '', domicilio: d.domicilio ?? '', correo_privacidad: d.correo_privacidad ?? '',
+        tolerancia_retardo_min: Number(d.tolerancia_retardo_min),
+      });
+      setD({ ...d, ...guardada });
       onCambio();
       onAviso('Datos de la empresa guardados. Los convenios que se envíen desde ahora los incluyen; los ya firmados conservan su texto original.');
     } catch (err) { setError(err.message); }
@@ -43,6 +47,10 @@ export default function Empresa({ onCambio, onAviso }) {
         <label>RFC<input value={d.rfc ?? ''} onChange={(e) => setD({ ...d, rfc: e.target.value.toUpperCase() })} placeholder="ABC200101XY1" maxLength={13} /></label>
         <label>Domicilio (para el aviso de privacidad)<textarea rows={2} value={d.domicilio ?? ''} onChange={set('domicilio')} placeholder="Calle, número, colonia, alcaldía o municipio, C.P., estado" /></label>
         <label>Correo para derechos ARCO<input type="email" value={d.correo_privacidad ?? ''} onChange={set('correo_privacidad')} placeholder="privacidad@empresa.mx" /></label>
+        <label>Tolerancia de retardo (minutos)
+          <input type="number" min={0} max={120} required value={d.tolerancia_retardo_min ?? 15} onChange={set('tolerancia_retardo_min')} />
+          <small className="tenue">Llegar dentro de este margen después de la hora de entrada no cuenta como retardo. Pasándolo, el retardo se cuenta desde la hora de entrada.</small>
+        </label>
         {error && <p className="error">{error}</p>}
         <div className="acciones"><button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button></div>
       </form>

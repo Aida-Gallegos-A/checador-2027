@@ -5,7 +5,7 @@ import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
 import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
-import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
+import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
 
 const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar' };
@@ -130,6 +130,7 @@ function Resumen({ datos, semana, onCambio, onAviso }) {
         <Indicador titulo="Dentro ahora" valor={k.presentes} nota={`${k.vinieron_hoy} vinieron hoy`} />
         <Indicador titulo="Salidas faltantes" valor={k.salidas_faltantes} alerta={k.salidas_faltantes > 0} />
         <Indicador titulo="Horas extra" valor={h(k.horas_extra)} nota="esta semana" />
+        <Indicador titulo="Retardos" valor={k.retardos} nota={`más de ${k.tolerancia_retardo_min} min tarde`} alerta={k.retardos > 0} />
         <Indicador titulo="Semanas firmadas" valor={`${k.semanas_firmadas}/${k.empleados}`} />
         <Indicador titulo="Correcciones" valor={k.correcciones_pendientes} nota="pendientes" alerta={k.correcciones_pendientes > 0} />
       </div>
@@ -148,7 +149,7 @@ function Resumen({ datos, semana, onCambio, onAviso }) {
         <div className="tabla-scroll">
           <table>
             <thead>
-              <tr><th>Trabajador</th><th>Modalidad</th><th>Semana</th><th>Ordinarias</th><th>Extra dobles</th><th>Extra triples</th><th>A distancia (4 sem.)</th><th>Firma</th></tr>
+              <tr><th>Trabajador</th><th>Modalidad</th><th>Semana</th><th>Ordinarias</th><th>Extra dobles</th><th>Extra triples</th><th>Retardos</th><th>A distancia (4 sem.)</th><th>Firma</th></tr>
             </thead>
             <tbody>
               {datos.empleados.map((f) => (
@@ -159,6 +160,8 @@ function Resumen({ datos, semana, onCambio, onAviso }) {
                   <td>{h(f.semana.ordinarias)}</td>
                   <td>{h(f.semana.extraDobles)}</td>
                   <td className={f.semana.extraTriples > 0 ? 'texto-critico' : ''}>{h(f.semana.extraTriples)}</td>
+                  <td>{!f.empleado.hora_entrada ? <span className="tenue" title="Sin hora de entrada: no se calculan retardos">—</span>
+                    : f.semana.retardos ? <span className="texto-alerta">{f.semana.retardos} · {minutosTexto(f.semana.minutosRetardo)}</span> : 0}</td>
                   <td><Remoto r={f.remoto} /></td>
                   <td><Estado estado={f.firma.estado} /></td>
                 </tr>
@@ -255,7 +258,7 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
     <div className="modal-fondo" onClick={onCerrar}>
       <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={empleado.nombre}>
         <header className="modal-cabeza">
-          <div><h2>{empleado.nombre}</h2><span className="tenue">{MODALIDADES[empleado.modalidad]} · jornada {empleado.tipo_jornada}</span>
+          <div><h2>{empleado.nombre}</h2><span className="tenue">{MODALIDADES[empleado.modalidad]} · jornada {empleado.tipo_jornada}{empleado.hora_entrada ? ` · entra a las ${empleado.hora_entrada}` : ''}</span>
             <div><button className="enlace" onClick={descargarExpediente} disabled={generando}>{generando ? 'Generando expediente…' : 'Expediente PDF de las últimas 4 semanas'}</button></div></div>
           <button className="cerrar" onClick={onCerrar} aria-label="Cerrar">×</button>
         </header>
@@ -273,7 +276,10 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     <td>{j.salida ? hora(j.salida) : <span className="texto-critico">Sin salida</span>}</td>
                     <td>{h(j.minutosTrabajados / 60)}</td>
                     <td>{lugaresDia(j.minutosPorLugar)}</td>
-                    <td className="tenue">{j.incidencias.join(', ').replaceAll('_', ' ')}</td>
+                    <td className="tenue">
+                      {j.retardo_min && <span className="texto-alerta">Retardo {minutosTexto(j.retardo_min)}{j.incidencias.length ? ' · ' : ''}</span>}
+                      {j.incidencias.join(', ').replaceAll('_', ' ')}
+                    </td>
                   </tr>
                 ))}
                 {d.jornadas.length === 0 && <tr><td colSpan={6} className="tenue">Sin jornadas esta semana.</td></tr>}
@@ -345,10 +351,10 @@ function Correcciones({ version, onCambio, onAviso }) {
   useEffect(() => { rh.correcciones().then(setLista).catch((e) => setError(e.message)); }, [version]);
 
   async function decidir(c, aprobar) {
-    if (!quien.trim()) { setError('Escribe tu nombre para dejar constancia de quién decide.'); return; }
     try { localStorage.setItem('checador.supervisor', quien); } catch { /* ignorar */ }
     try {
-      await rh.decidir(c.id, { aprobar, decidido_por: quien.trim() });
+      // Sin nombre escrito, queda como quien decide el usuario con sesión abierta.
+      await rh.decidir(c.id, { aprobar, ...(quien.trim() ? { decidido_por: quien.trim() } : {}) });
       onAviso(`Corrección ${aprobar ? 'aprobada' : 'rechazada'}. El registro original se conserva.`);
       setError(null);
       onCambio();
@@ -361,14 +367,17 @@ function Correcciones({ version, onCambio, onAviso }) {
 
   return (
     <>
-      <label className="campo-linea">Decide: <input value={quien} onChange={(e) => setQuien(e.target.value)} placeholder="Tu nombre" /></label>
+      <label className="campo-linea">Decide: <input value={quien} onChange={(e) => setQuien(e.target.value)} placeholder="Tu usuario (o escribe otro nombre)" /></label>
       {error && <p className="error">{error}</p>}
       <h2>Pendientes</h2>
       {pendientes.length === 0 && <p className="tenue">No hay correcciones pendientes.</p>}
       <div className="lista-tarjetas">
         {pendientes.map((c) => (
           <article key={c.id} className="tarjeta">
-            <header><strong>{c.empleado}</strong> <span className="tenue">· pidió {c.solicitado_por}, {fechaHora(c.solicitada_en)}</span></header>
+            <header>
+              <strong>{c.empleado}</strong> <span className="tenue">· pidió {c.solicitado_por}, {fechaHora(c.solicitada_en)}</span>
+              {c.origen !== 'rh' && <span className="chip chip-info">La pidió el trabajador desde {c.origen === 'kiosco' ? 'el kiosco' : 'Mi checador'}</span>}
+            </header>
             <div className="comparar">
               <div><span className="tenue">Registro original</span><p>{c.original ? `${TIPOS[c.original.tipo]} · ${fechaHora(c.original.hora)}` : 'No existe (registro faltante)'}</p></div>
               <div><span className="tenue">Corrección solicitada</span><p><strong>{TIPOS[c.tipo]} · {fechaHora(c.hora_propuesta)}</strong></p></div>

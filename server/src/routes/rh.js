@@ -2,7 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
-import { fechaLocal, sumarDias } from '../lib/jornada.js';
+import { fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
 import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
@@ -10,7 +10,7 @@ import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.
 import { generarExpediente } from '../expediente.js';
 import {
   armarResumen, cupoEmpleados, empleadosActivos, estadoFirmas, listarCorrecciones,
-  remotoUltimasSemanas, semanaActual, semanasDeEmpleados, TIPOS_CHECADA,
+  remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
 
@@ -65,6 +65,10 @@ export function rutasRh(db) {
     const alertas = [
       ...filas.flatMap((f) => f.alertas.map((a) => ({ ...a, empleado_id: f.empleado.id }))),
       ...filas.flatMap((f) => alertasNom037(f.empleado, f.remoto)),
+      ...filas.filter((f) => f.semana.retardos >= 3).map((f) => ({
+        nivel: 'media', codigo: 'retardos', empleado_id: f.empleado.id,
+        mensaje: `${f.empleado.nombre} lleva ${f.semana.retardos} retardos esta semana (${f.semana.minutosRetardo} min en total)`,
+      })),
       ...filas.flatMap((f) => f.banderas.map((b) => ({
         nivel: 'media',
         codigo: b.bandera,
@@ -86,6 +90,8 @@ export function rutasRh(db) {
         horas_extra: Math.round(filas.reduce((n, f) => n + f.semana.extraDobles + f.semana.extraTriples, 0) * 100) / 100,
         semanas_firmadas: filas.filter((f) => f.firma.estado === 'firmada').length,
         correcciones_pendientes: pendientes.length,
+        retardos: filas.reduce((n, f) => n + f.semana.retardos, 0),
+        tolerancia_retardo_min: req.empresa.tolerancia_retardo_min,
       },
       alertas,
       empleados: filas,
@@ -93,7 +99,7 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, activo, pin_indice IS NOT NULL AS tiene_pin, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, activo, pin_indice IS NOT NULL AS tiene_pin, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
 
   r.get('/empleados', async (req, res) => {
@@ -115,14 +121,14 @@ export function rutasRh(db) {
     try {
       const emp = await db.transaction(async (tx) => {
         const { rows: [e] } = await tx.query(
-          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ${COLUMNAS_EMP}`,
+          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLUMNAS_EMP}`,
           [req.empresa.id, String(b.numero).trim(), b.nombre.trim(), limpio(b.puesto), normalizarTelefono(b.telefono),
-            b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin)],
+            b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), normalizarHora(b.hora_entrada) ?? null],
         );
         await agregarEvento(tx, {
           empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
-          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, registrado_por: limpio(b.registrado_por) ?? 'RH' },
+          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, registrado_por: limpio(b.registrado_por) ?? 'RH' },
         });
         return e;
       });
@@ -158,6 +164,7 @@ export function rutasRh(db) {
         telefono: b.telefono !== undefined ? normalizarTelefono(b.telefono) : antes.telefono,
         modalidad: b.modalidad ?? antes.modalidad,
         tipo_jornada: b.tipo_jornada ?? antes.tipo_jornada,
+        hora_entrada: b.hora_entrada !== undefined ? normalizarHora(b.hora_entrada) ?? null : antes.hora_entrada,
         activo: typeof b.activo === 'boolean' ? b.activo : antes.activo,
       };
       const cambios = Object.fromEntries(
@@ -165,9 +172,9 @@ export function rutasRh(db) {
       );
       if (Object.keys(cambios).length === 0) return antes;
       const { rows: [despues] } = await tx.query(
-        `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8
+        `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9
           WHERE id = $1 AND empresa_id = $2 RETURNING ${COLUMNAS_EMP}`,
-        [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo],
+        [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada],
       );
       const asunto = cambios.activo ? (nuevo.activo ? 'reactivacion_empleado' : 'baja_empleado') : 'cambio_empleado';
       await agregarEvento(tx, {
@@ -193,7 +200,7 @@ export function rutasRh(db) {
     const registradoPor = limpio(req.body.registrado_por) ?? 'RH';
 
     const { rows: existentes } = await db.query(
-      `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, activo, pin_indice FROM empleados WHERE empresa_id = $1`,
+      `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, activo, pin_indice FROM empleados WHERE empresa_id = $1`,
       [req.empresa.id],
     );
     const porNumero = new Map(existentes.map((e) => [e.numero, e]));
@@ -218,7 +225,7 @@ export function rutasRh(db) {
       if (existente) {
         if (d.pin) avisos.push('Ya existe: el PIN del archivo se ignora (usa "Nuevo PIN")');
         cambios = {};
-        for (const k of ['nombre', 'puesto', 'telefono', 'modalidad', 'tipo_jornada']) {
+        for (const k of ['nombre', 'puesto', 'telefono', 'modalidad', 'tipo_jornada', 'hora_entrada']) {
           // Celda vacía en el archivo = no tocar el dato actual.
           if (d[k] !== null && d[k] !== existente[k]) cambios[k] = { antes: existente[k], despues: d[k] };
         }
@@ -245,7 +252,7 @@ export function rutasRh(db) {
     if (excede) resumen.limite = { ...cupo, mensaje: `Tu plan permite ${cupo.limite} empleados activos: tienes ${cupo.activos} y el archivo agrega ${resumen.crear}. Quita filas o escríbenos para ampliar tu plan.` };
     const publico = (a) => ({
       fila: a.fila, numero: a.numero, nombre: a.nombre, puesto: a.puesto, telefono: a.telefono,
-      modalidad: a.modalidad, tipo_jornada: a.tipo_jornada, accion: a.accion, errores: a.errores, avisos: a.avisos, cambios: a.cambios,
+      modalidad: a.modalidad, tipo_jornada: a.tipo_jornada, hora_entrada: a.hora_entrada, accion: a.accion, errores: a.errores, avisos: a.avisos, cambios: a.cambios,
     });
     if (!confirmar) return res.json({ resumen, filas: analisis.map(publico) });
     if (excede) return res.status(403).json({ error: resumen.limite.mensaje });
@@ -256,9 +263,9 @@ export function rutasRh(db) {
         if (a.accion === 'crear') {
           const pin = a.pin ?? pinAleatorio(req.empresa.id, pinesUsados);
           const { rows: [e] } = await tx.query(
-            `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, numero, nombre, telefono, modalidad, tipo_jornada`,
-            [req.empresa.id, a.numero, a.nombre, a.puesto, a.telefono, a.modalidad, a.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin)],
+            `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, numero, nombre, telefono, modalidad, tipo_jornada`,
+            [req.empresa.id, a.numero, a.nombre, a.puesto, a.telefono, a.modalidad, a.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), a.hora_entrada],
           );
           await agregarEvento(tx, {
             empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
@@ -268,8 +275,8 @@ export function rutasRh(db) {
         } else if (a.accion === 'actualizar') {
           const v = (k) => (a.cambios[k] ? a.cambios[k].despues : a.existente[k]);
           await tx.query(
-            `UPDATE empleados SET nombre = $2, puesto = $3, telefono = $4, modalidad = $5, tipo_jornada = $6 WHERE id = $1`,
-            [a.existente.id, v('nombre'), v('puesto'), v('telefono'), v('modalidad'), v('tipo_jornada')],
+            `UPDATE empleados SET nombre = $2, puesto = $3, telefono = $4, modalidad = $5, tipo_jornada = $6, hora_entrada = $7 WHERE id = $1`,
+            [a.existente.id, v('nombre'), v('puesto'), v('telefono'), v('modalidad'), v('tipo_jornada'), v('hora_entrada')],
           );
           await agregarEvento(tx, {
             empresa_id: req.empresa.id, empleado_id: a.existente.id, clase: 'nota',
@@ -295,8 +302,8 @@ export function rutasRh(db) {
 
   // ---------- Empresa ----------
   r.get('/empresa', async (req, res) => {
-    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta } = req.empresa;
-    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, cupo: await cupoEmpleados(db, req.empresa) });
+    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min } = req.empresa;
+    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, cupo: await cupoEmpleados(db, req.empresa) });
   });
 
   // ---------- Usuarios del panel (solo administradores) ----------
@@ -421,17 +428,20 @@ export function rutasRh(db) {
     if (b.nombre !== undefined && !limpio(b.nombre)) return res.status(400).json({ error: 'La razón social no puede quedar vacía' });
     if (b.rfc && !/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i.test(String(b.rfc).trim())) return res.status(400).json({ error: 'RFC inválido' });
     if (b.correo_privacidad && !/^\S+@\S+\.\S+$/.test(String(b.correo_privacidad).trim())) return res.status(400).json({ error: 'Correo inválido' });
+    const tolerancia = b.tolerancia_retardo_min !== undefined ? Number(b.tolerancia_retardo_min) : req.empresa.tolerancia_retardo_min;
+    if (!Number.isInteger(tolerancia) || tolerancia < 0 || tolerancia > 120) return res.status(400).json({ error: 'La tolerancia debe ser de 0 a 120 minutos' });
     const nuevo = {
       nombre: b.nombre !== undefined ? limpio(b.nombre) : req.empresa.nombre,
       rfc: b.rfc !== undefined ? limpio(b.rfc)?.toUpperCase() ?? null : req.empresa.rfc,
       domicilio: b.domicilio !== undefined ? limpio(b.domicilio) : req.empresa.domicilio,
       correo_privacidad: b.correo_privacidad !== undefined ? limpio(b.correo_privacidad) : req.empresa.correo_privacidad,
+      tolerancia_retardo_min: tolerancia,
     };
     const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== req.empresa[k]).map(([k, v]) => [k, { antes: req.empresa[k], despues: v }]));
     if (Object.keys(cambios).length) {
       await db.transaction(async (tx) => {
-        await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5 WHERE id = $1`,
-          [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad]);
+        await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6 WHERE id = $1`,
+          [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min]);
         await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'cambio_empresa', cambios, registrado_por: limpio(b.registrado_por) ?? 'RH' } });
       });
     }
@@ -520,7 +530,7 @@ export function rutasRh(db) {
   r.get('/empleados/:id/semana', async (req, res) => {
     const lunes = lunesDeReq(req);
     const { rows: [emp] } = await db.query(
-      `SELECT id, numero, nombre, puesto, modalidad, tipo_jornada FROM empleados WHERE id = $1 AND empresa_id = $2`,
+      `SELECT id, numero, nombre, puesto, modalidad, tipo_jornada, hora_entrada FROM empleados WHERE id = $1 AND empresa_id = $2`,
       [Number(req.params.id), req.empresa.id],
     );
     if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
@@ -543,27 +553,11 @@ export function rutasRh(db) {
   // Solicitar: agregar una checada que faltó o reemplazar una existente. El original nunca se toca.
   r.post('/correcciones', async (req, res) => {
     const { empleado_id, reemplaza = null, tipo, hora, motivo, solicitado_por } = req.body ?? {};
-    const horaProp = new Date(hora);
-    if (!TIPOS_CHECADA.includes(tipo)) return res.status(400).json({ error: 'Tipo inválido' });
-    if (Number.isNaN(+horaProp)) return res.status(400).json({ error: 'Hora inválida' });
-    if (horaProp > new Date()) return res.status(400).json({ error: 'No se pueden registrar horas futuras' });
-    if (!motivo?.trim() || !solicitado_por?.trim()) return res.status(400).json({ error: 'motivo y solicitado_por son obligatorios' });
-
-    const { rows: [emp] } = await db.query(`SELECT id FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(empleado_id), req.empresa.id]);
-    if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
-    if (reemplaza) {
-      const { rows: [orig] } = await db.query(
-        `SELECT id FROM bitacora WHERE id = $1 AND empresa_id = $2 AND empleado_id = $3 AND clase IN ('checada', 'correccion_aprobada')`,
-        [Number(reemplaza), req.empresa.id, emp.id],
-      );
-      if (!orig) return res.status(400).json({ error: 'La checada a reemplazar no existe o no es de este empleado' });
-    }
-
-    const evento = await db.transaction((tx) => agregarEvento(tx, {
-      empresa_id: req.empresa.id, empleado_id: emp.id, clase: 'correccion_solicitada', hora: horaProp,
-      datos: { tipo, reemplaza: reemplaza ? Number(reemplaza) : null, motivo: motivo.trim(), solicitado_por: solicitado_por.trim() },
-    }));
-    res.status(201).json({ id: evento.id, estado: 'pendiente' });
+    const r2 = await solicitarCorreccion(db, req.empresa.id, {
+      empleadoId: empleado_id, reemplaza, tipo, hora, motivo, solicitadoPor: solicitado_por, origen: 'rh',
+    });
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.status(201).json({ id: r2.id, estado: 'pendiente' });
   });
 
   r.post('/correcciones/:id/decidir', async (req, res) => {
@@ -693,10 +687,11 @@ export function rutasRh(db) {
     const firmas = await estadoFirmas(db, req.empresa.id, lunes);
     const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lineas = [
-      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'firma'],
+      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'firma'],
       ...semanas.map((s) => [
         s.empleado.numero, s.empleado.nombre, s.empleado.modalidad, lunes, s.semana.dias, s.semana.ordinarias,
-        s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, firmas.get(s.empleado.id)?.estado ?? 'sin_enviar',
+        s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo,
+        firmas.get(s.empleado.id)?.estado ?? 'sin_enviar',
       ]),
     ];
     res.type('text/csv; charset=utf-8')
@@ -743,6 +738,7 @@ function validarEmpleado(b, { alta }) {
   if (b.tipo_jornada !== undefined && !JORNADAS.includes(b.tipo_jornada)) return 'Tipo de jornada inválido';
   if (b.pin && !/^\d{4}$/.test(String(b.pin))) return 'El PIN debe tener 4 dígitos';
   if (b.telefono && normalizarTelefono(b.telefono) === undefined) return 'Teléfono inválido (10 dígitos, con o sin +52)';
+  if (b.hora_entrada !== undefined && normalizarHora(b.hora_entrada) === undefined) return 'Hora de entrada inválida (por ejemplo 09:00)';
   return null;
 }
 
@@ -816,7 +812,10 @@ export function normalizarFila(f, errores) {
   if (pin && /^\d{1,3}$/.test(pin)) pin = pin.padStart(4, '0'); // Excel quita los ceros a la izquierda
   if (pin && !/^\d{4}$/.test(pin)) { errores.push('El PIN debe tener 4 dígitos'); pin = null; }
 
-  return { numero, nombre, puesto: texto(f.puesto) || null, telefono: telefono ?? null, modalidad, tipo_jornada, pin };
+  const hora_entrada = normalizarHora(typeof f.hora_entrada === 'number' ? f.hora_entrada : texto(f.hora_entrada));
+  if (hora_entrada === undefined) errores.push(`Hora de entrada "${texto(f.hora_entrada)}" inválida (por ejemplo 09:00)`);
+
+  return { numero, nombre, puesto: texto(f.puesto) || null, telefono: telefono ?? null, modalidad, tipo_jornada, pin, hora_entrada: hora_entrada ?? null };
 }
 
 const TEXTO_BANDERA = {
