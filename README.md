@@ -72,6 +72,17 @@ cadena de evidencia.
 
 **Web** (`web/`, React + Vite): kiosco con cámara y cuenta regresiva, panel de RH y página de firma.
 
+## Trabajo en campo
+
+- **Mi checador** (`#/mi`) para modalidad de campo: selfie y GPS solo al registrar, y solo con el convenio de campo vigente
+  firmado. Lejos del sitio, sin GPS o sin selfie no se bloquea: se registra y se marca.
+- **Sin señal**: se guarda en el teléfono (IndexedDB) y se envía al abrir la app con señal, con `id_cliente` para no duplicar.
+  Cuenta la hora del teléfono ajustada por su desfase, marcada `sin_conexion`. Máximo 7 días.
+- **Visitas y rondines** (clase `visita`): llegada, salida y puntos con QR. No cuentan horas. Los QR son fijos y se pueden
+  fotografiar: por eso también se compara la ubicación.
+- **Panel de RH · Campo**: registros del día, mapa, selfie verificada contra su huella, sitios, asignaciones y QR.
+- El GPS y la hora del teléfono se pueden falsear: son evidencia de apoyo.
+
 ## Pruebas
 
 ```bash
@@ -92,7 +103,7 @@ incluida la detección de una alteración directa en la base.
 ## Siguientes pasos
 
 1. Conectar WhatsApp Business o Twilio (hoy los mensajes se escriben en la consola).
-2. App de campo: modos 1-2-3, selfie + GPS solo al checar, sin conexión, visitas/rondines (Capacitor).
+2. Campo: horarios de rondín con avisos de puntos omitidos; app nativa si se necesita enviar en segundo plano.
 3. Home office: iniciar/pausa/terminar web, desconexión documentada, expediente NOM-037.
 4. Rol de supervisor (ve solo a su equipo) y recuperación de contraseña por correo.
 5. Sello de tiempo externo (NOM-151) del hash diario de la cadena.

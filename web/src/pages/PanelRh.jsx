@@ -4,10 +4,11 @@ import Empleados from './Empleados.jsx';
 import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
+import Campo from './Campo.jsx';
 import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
 import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
 
-const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos' };
+const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar' };
 
 export default function PanelRh() {
@@ -109,6 +110,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
         {seccion === 'firmas' && semana && <Firmas semana={semana} version={version} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'integridad' && semana && <Integridad semana={semana} />}
         {seccion === 'empresa' && <Empresa onCambio={recargar} onAviso={setAviso} />}
+        {seccion === 'campo' && <Campo onAviso={setAviso} />}
         {seccion === 'equipo' && <Equipo usuario={usuario} onAviso={setAviso} />}
       </main>
     </div>

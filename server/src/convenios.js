@@ -17,7 +17,7 @@ export async function enviarConvenio(db, empresa, empleado, { enviadoPor = 'RH' 
   const evento = await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: empresa.id, empleado_id: empleado.id, clase: 'convenio_enviado',
     datos: {
-      version: VERSION_DOCUMENTOS, documentos, hash_documentos: hashDocumentos,
+      version: VERSION_DOCUMENTOS, modalidad: empleado.modalidad, documentos, hash_documentos: hashDocumentos,
       telefono: empleado.telefono ?? null, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo),
       canal: 'whatsapp', enviado_por: enviadoPor,
     },
@@ -43,7 +43,7 @@ export async function estadoConvenios(db, empresaId) {
   for (const e of rows) {
     if (e.clase === 'convenio_enviado') {
       estado.set(e.empleado_id, {
-        convenio_id: e.id, version: e.datos.version, estado: 'pendiente', enviado_en: e.hora_servidor,
+        convenio_id: e.id, version: e.datos.version, modalidad: e.datos.modalidad ?? null, estado: 'pendiente', enviado_en: e.hora_servidor,
         recordatorios: 0, respondido_en: null, motivo: null, hash_documentos: e.datos.hash_documentos,
         envios: (estado.get(e.empleado_id)?.envios ?? 0) + 1,
       });

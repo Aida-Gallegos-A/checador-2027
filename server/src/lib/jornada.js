@@ -223,6 +223,26 @@ function finalizar(j) {
   };
 }
 
+// ---------- Comida ----------
+
+export const COMIDA_MIN = 30;
+const JORNADA_CON_COMIDA_MIN = 6 * 60;
+
+/** Jornadas terminadas de 6 h o más sin comida registrada o con menos de 30 min: RH debe revisarlas. */
+export function comidasPorRevisar(jornadas) {
+  return jornadas.filter((j) => !j.incompleta && j.minutosTrabajados + j.minutosComida >= JORNADA_CON_COMIDA_MIN && j.minutosComida < COMIDA_MIN);
+}
+
+/** Avisos para el trabajador al abrir Mi checador. Solo recuerdan: nada se registra ni se cierra solo. */
+export function avisosJornada(jornada, { ahora, enPausa, diariaMin }) {
+  if (!jornada?.incompleta) return [];
+  const desde = (ahora - new Date(jornada.entrada)) / 60000;
+  const avisos = [];
+  if (desde > diariaMin + 120) avisos.push('jornada_abierta');
+  if (!enPausa && desde >= 5 * 60 && jornada.minutosComida < COMIDA_MIN) avisos.push(jornada.minutosComida ? 'comida_corta' : 'sin_comida');
+  return avisos;
+}
+
 // ---------- Semana ----------
 
 /**

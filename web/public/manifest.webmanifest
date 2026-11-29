@@ -1,0 +1,11 @@
+{
+  "name": "Mi checador",
+  "short_name": "Mi checador",
+  "start_url": "/#/mi",
+  "scope": "/",
+  "display": "standalone",
+  "lang": "es-MX",
+  "background_color": "#f6f7f5",
+  "theme_color": "#123d33",
+  "icons": [{ "src": "/icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

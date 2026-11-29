@@ -73,7 +73,7 @@ ALTER TABLE bitacora DROP CONSTRAINT IF EXISTS bitacora_clase_check;
 ALTER TABLE bitacora ADD CONSTRAINT bitacora_clase_check CHECK (clase IN (
   'checada', 'correccion_solicitada', 'correccion_aprobada', 'correccion_rechazada',
   'resumen_enviado', 'recordatorio', 'firma', 'objecion', 'nota',
-  'convenio_enviado', 'convenio_firmado', 'convenio_rechazado'));
+  'convenio_enviado', 'convenio_firmado', 'convenio_rechazado', 'visita'));
 
 -- Migración: datos de la empresa para el aviso de privacidad y el expediente.
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS rfc text;
@@ -149,6 +149,35 @@ CREATE TABLE IF NOT EXISTS sesiones (
 -- y minutos de tolerancia de la empresa: llegar dentro de la tolerancia no es retardo.
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS tolerancia_retardo_min int NOT NULL DEFAULT 15;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS hora_entrada text;
+
+-- ---------- Campo ----------
+CREATE TABLE IF NOT EXISTS sitios (
+  id          serial PRIMARY KEY,
+  empresa_id  int NOT NULL REFERENCES empresas(id),
+  nombre      text NOT NULL,
+  lat         double precision NOT NULL,
+  lng         double precision NOT NULL,
+  radio_m     int NOT NULL DEFAULT 150,
+  activo      boolean NOT NULL DEFAULT true
+);
+CREATE TABLE IF NOT EXISTS empleado_sitios (
+  empleado_id int NOT NULL REFERENCES empleados(id),
+  sitio_id    int NOT NULL REFERENCES sitios(id),
+  PRIMARY KEY (empleado_id, sitio_id)
+);
+-- Puntos de rondín: cada uno tiene un QR pegado en el lugar. El código no es secreto (se puede reimprimir);
+-- quien registra se identifica con su propio dispositivo.
+CREATE TABLE IF NOT EXISTS puntos_ronda (
+  id          serial PRIMARY KEY,
+  empresa_id  int NOT NULL REFERENCES empresas(id),
+  sitio_id    int NOT NULL REFERENCES sitios(id),
+  nombre      text NOT NULL,
+  codigo      text NOT NULL UNIQUE,
+  activo      boolean NOT NULL DEFAULT true
+);
+-- Un registro reenviado (se perdió la respuesta) no se duplica.
+CREATE UNIQUE INDEX IF NOT EXISTS bitacora_id_cliente
+  ON bitacora (empleado_id, (datos->>'id_cliente')) WHERE datos->>'id_cliente' IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS bitacora_empleado_hora ON bitacora (empresa_id, empleado_id, clase, hora);
 CREATE INDEX IF NOT EXISTS bitacora_empresa_id ON bitacora (empresa_id, id);

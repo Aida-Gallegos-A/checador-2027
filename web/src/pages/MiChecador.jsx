@@ -4,7 +4,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
 } from '../api.js';
+import { listar } from '../cola.js';
+import MiCampo, { SIGUIENTES, useCola } from './MiCampo.jsx';
 
+// Último estado conocido (solo campo), para poder registrar sin señal aunque se cierre la app.
+const COPIA = 'checador.estado_campo';
+const leerCopia = () => { try { return JSON.parse(localStorage.getItem(COPIA)); } catch { return null; } };
+const guardarCopia = (d) => { try { if (d?.campo) localStorage.setItem(COPIA, JSON.stringify(d)); else localStorage.removeItem(COPIA); } catch { /* sin almacenamiento */ } };
+
+const AVISOS = {
+  jornada_abierta: 'Tu jornada sigue abierta. Si ya terminaste, regístralo; si olvidaste hacerlo a tiempo, pide revisión en "Mis registros".',
+  sin_comida: 'No has registrado tu comida. Si ya comiste, pide agregarla en "Mis registros".',
+  comida_corta: 'Tu comida registrada dura menos de 30 minutos. Si no es correcto, pide revisión en "Mis registros".',
+};
 const ESTADO_REVISION = { pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada' };
 
 /** Registros de los últimos 7 días: pedir revisión de una hora o agregar uno que faltó. Nada se borra. */
@@ -186,6 +198,7 @@ function Activar({ onListo }) {
 function Checador({ onDesvincular }) {
   const [d, setD] = useState(null);
   const [desfase, setDesfase] = useState(0);
+  const [sinSenal, setSinSenal] = useState(false);
   const [ahora, setAhora] = useState(Date.now());
   const [lugar, setLugar] = useState('casa');
   const [confirmacion, setConfirmacion] = useState(null);
@@ -198,12 +211,18 @@ function Checador({ onDesvincular }) {
     try {
       const r = await yo.estado();
       setD(r);
+      setSinSenal(false);
+      setError(null);
+      guardarCopia(r);
       setDesfase(new Date(r.hora_servidor).getTime() - Date.now());
     } catch (e) {
       if (e instanceof ErrorApi && e.status === 401) alDesvincular.current();
-      else setError(e.message);
+      else if (!(e instanceof ErrorApi) && leerCopia()) { setD((x) => x ?? leerCopia()); setSinSenal(true); }
+      else setError(e instanceof ErrorApi ? e.message : 'Sin conexión. Inténtalo cuando tengas señal.');
     }
   }, []);
+
+  const { cola, enviar, recargar } = useCola(d?.campo ? d.empleado.id : null, { alEnviar: cargar, alTerminarSesion: () => alDesvincular.current() });
 
   useEffect(() => {
     cargar();
@@ -230,26 +249,39 @@ function Checador({ onDesvincular }) {
   }
 
   async function desvincular() {
+    if (d?.campo && (await listar(d.empleado.id)).length) {
+      alert('Hay registros guardados en este teléfono que aún no se envían. Conéctate y espera a que se envíen antes de desvincularlo.');
+      return;
+    }
     if (!confirm('¿Desvincular este dispositivo? Para volver a usarlo tendrás que activarlo con un código.')) return;
     try { await yo.salir(); } catch { /* si ya no estaba vinculado, igual se limpia */ }
+    guardarCopia(null);
     onDesvincular();
   }
 
   if (!d) return <main className="inicio mi"><p>{error ?? 'Cargando…'}</p></main>;
 
+  // Campo: lo guardado sin enviar también cuenta para saber qué sigue (entrada, pausa, salida).
+  const enCola = cola.filter((x) => x.ruta === 'checar' && !x.error).at(-1);
+  const ultimaReal = enCola && (!d.ultima || enCola.hora_dispositivo > d.ultima.hora)
+    ? { tipo: enCola.cuerpo.tipo, hora: enCola.hora_dispositivo } : null;
+  const ultima = ultimaReal ?? d.ultima;
+  const estado = ultimaReal
+    ? { entrada: 'trabajando', regreso_comida: 'trabajando', salida_comida: 'en_pausa', salida: 'fuera' }[ultimaReal.tipo] : d.estado;
+  const permitidos = ultimaReal ? SIGUIENTES[ultimaReal.tipo] : d.permitidos;
   const reloj = ahora + desfase;
   const minutosHoy = d.hoy.minutos_cerrados
-    + (d.estado === 'trabajando' && d.ultima ? Math.max(0, (reloj - new Date(d.ultima.hora).getTime()) / 60000) : 0);
+    + (estado === 'trabajando' && !ultimaReal && d.ultima ? Math.max(0, (reloj - new Date(d.ultima.hora).getTime()) / 60000) : 0);
   const pct = Math.min(100, (minutosHoy / d.hoy.jornada_diaria_min) * 100);
   const extra = minutosHoy > d.hoy.jornada_diaria_min;
   const hhmm = (m) => `${Math.floor(m / 60)} h ${String(Math.floor(m % 60)).padStart(2, '0')} min`;
-  const lugarTexto = d.lugar_actual === 'oficina' ? 'en la oficina' : d.lugar_actual === 'casa' ? 'desde casa' : d.lugar_actual === 'otro' ? 'desde otro lugar' : '';
+  const lugarTexto = d.lugar_actual === 'oficina' ? 'en la oficina' : d.lugar_actual === 'casa' ? 'desde casa' : d.lugar_actual === 'otro' ? 'desde otro lugar' : d.campo ? 'en campo' : '';
 
   const ESTADO = {
-    fuera: { titulo: 'Fuera de turno', detalle: d.ultima?.tipo === 'salida' ? `Terminaste a las ${hora(d.ultima.hora)}` : 'Aún no inicias tu jornada' },
-    trabajando: { titulo: `Trabajando ${lugarTexto}`, detalle: `Desde las ${hora(d.ultima.hora)}` },
-    en_pausa: { titulo: 'En pausa', detalle: `Desde las ${hora(d.ultima.hora)}` },
-  }[d.estado];
+    fuera: { titulo: 'Fuera de turno', detalle: ultima?.tipo === 'salida' ? `Terminaste a las ${hora(ultima.hora)}` : 'Aún no inicias tu jornada' },
+    trabajando: { titulo: `Trabajando ${lugarTexto}`, detalle: ultima ? `Desde las ${hora(ultima.hora)}` : '' },
+    en_pausa: { titulo: 'En pausa', detalle: ultima ? `Desde las ${hora(ultima.hora)}` : '' },
+  }[estado];
 
   const necesitaLugar = d.permitidos.includes('entrada') || d.permitidos.includes('regreso_comida');
 
@@ -263,18 +295,21 @@ function Checador({ onDesvincular }) {
         <span className="mi-reloj">{hora(reloj)}</span>
       </header>
 
-      <section className={`tarjeta mi-estado mi-${d.estado}`}>
+      {sinSenal && <p className="nota-alerta">Sin señal. Puedes registrar: se guarda en tu teléfono y se envía al reconectar.</p>}
+
+      <section className={`tarjeta mi-estado mi-${estado}`}>
         <strong>{ESTADO.titulo}</strong>
         <span className="tenue">{ESTADO.detalle}</span>
-        {d.estado !== 'fuera' || d.hoy.minutos_cerrados > 0 ? (
+        {!ultimaReal && !sinSenal && (estado !== 'fuera' || d.hoy.minutos_cerrados > 0) ? (
           <>
             <div className="barra-pista mi-barra"><div className={`barra-relleno ${extra ? 'sobre' : pct > 90 ? 'cerca' : ''}`} style={{ width: `${pct}%` }} /></div>
             <span>Hoy: <strong>{hhmm(minutosHoy)}</strong> de {hhmm(d.hoy.jornada_diaria_min)}</span>
-            {extra && d.estado === 'trabajando' && (
+            {extra && estado === 'trabajando' && (
               <p className="nota-alerta">Ya cumpliste tu jornada. Si continúas, se registrará como <strong>tiempo extra</strong> y tu supervisor lo verá.</p>
             )}
           </>
         ) : null}
+        {!ultimaReal && !sinSenal && (d.avisos ?? []).map((a) => <p key={a} className="nota-alerta">{AVISOS[a]}</p>)}
         {d.hoy.retardo_min && (
           <p className="nota-alerta">Hoy tu entrada quedó con <strong>retardo de {minutosTexto(d.hoy.retardo_min)}</strong> (entras a las {d.hoy.hora_entrada}, con {d.hoy.tolerancia_min} min de tolerancia).
             ¿No es correcto? Pide revisión en "Mis registros".</p>
@@ -284,7 +319,9 @@ function Checador({ onDesvincular }) {
       {confirmacion && <div className="aviso" role="status">✓ {confirmacion}</div>}
       {error && <p className="error">{error}</p>}
 
-      {!d.puede_remoto ? (
+      {d.campo ? (
+        <MiCampo d={d} permitidos={permitidos} cola={cola} enviar={enviar} recargar={recargar} />
+      ) : !d.puede_remoto ? (
         <p className="nota-alerta">Tu registro es en el kiosco de tu centro de trabajo. Si algunos días trabajas desde casa, pide a RH que te cambie a modalidad híbrida.</p>
       ) : (
         <section className="mi-acciones">

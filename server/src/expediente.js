@@ -18,7 +18,8 @@ const MODALIDAD = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home
 const TIPO = { entrada: 'Entrada', salida_comida: 'Salida a comer', regreso_comida: 'Regreso de comer', salida: 'Salida' };
 const BANDERA = {
   sin_foto: 'sin foto', hora_dispositivo_no_cuadra: 'reloj del dispositivo desfasado', secuencia_irregular: 'fuera de secuencia',
-  fuera_de_zona: 'lejos del sitio esperado', sin_conexion: 'enviado sin conexión',
+  fuera_de_zona: 'lejos del sitio esperado', sin_conexion: 'enviado sin conexión (hora del teléfono)', sin_ubicacion: 'sin ubicación',
+  gps_impreciso: 'GPS impreciso', sin_convenio: 'sin convenio firmado: no se guardó selfie ni ubicación', fuera_de_jornada: 'fuera de su jornada',
 };
 
 export async function generarExpediente(db, empresa, { empleadoId, desde, hasta, generadoPor }) {
@@ -42,8 +43,8 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   const { rows: eventos } = await db.query(
     `SELECT id, clase, hora, hora_servidor, datos, prev_hash, hash FROM bitacora
       WHERE empresa_id = $1 AND empleado_id = $2 AND (
-        (clase IN ('checada', 'correccion_aprobada') AND hora >= $3 AND hora < $4)
-        OR (clase NOT IN ('checada', 'correccion_aprobada') AND hora_servidor >= $3 AND hora_servidor < $4))
+        (clase IN ('checada', 'correccion_aprobada', 'visita') AND hora >= $3 AND hora < $4)
+        OR (clase NOT IN ('checada', 'correccion_aprobada', 'visita') AND hora_servidor >= $3 AND hora_servidor < $4))
       ORDER BY id`,
     [empresa.id, emp.id, ini, fin],
   );
@@ -273,7 +274,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
 
   // ---------- 3. Registro diario ----------
   titulo(3, 'Registro diario con evidencia');
-  parrafo('Hora asignada por el servidor del sistema (no por el dispositivo). Los registros reemplazados por una corrección se conservan y se señalan.');
+  parrafo('Hora asignada por el servidor del sistema (no por el dispositivo), salvo los registros señalados "sin conexión": en ellos es la hora del teléfono, ajustada con el desfase medido al enviarse. Los registros reemplazados por una corrección se conservan y se señalan.');
   doc.moveDown(0.4);
   const evidencia = (e) => {
     const ev = e.datos.evidencia ?? {};
@@ -281,6 +282,8 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     if (e.clase === 'correccion_aprobada') partes2.push(`Corrección #${e.datos.correccion_id}: pidió ${e.datos.solicitado_por}, aprobó ${e.datos.decidido_por}`);
     if (ev.foto_sha256) partes2.push(`Foto ${ev.foto_sha256.slice(0, 12)}... (${{ integra: 'verificada', alterada: 'NO COINCIDE', no_encontrada: 'archivo no localizado' }[estadoFoto.get(e.id)] ?? ''})`);
     if (ev.gps) partes2.push(`GPS ${ev.gps.lat}, ${ev.gps.lng} (+/- ${ev.gps.precision_m ?? '?'} m)`);
+    if (ev.sitio) partes2.push(ev.sitio.dentro ? `En ${ev.sitio.nombre}` : `A ${ev.sitio.distancia_m} m de ${ev.sitio.nombre}`);
+    if (e.datos.sin_conexion) partes2.push(`Recibido ${fechaHora(e.datos.recibido_en)}`);
     if (ev.ip) partes2.push(`IP ${ev.ip}${ev.dispositivo ? ` · ${ev.dispositivo}` : ''}`);
     if (e.datos.hora_dispositivo) partes2.push(`Hora del dispositivo ${hora(e.datos.hora_dispositivo)}`);
     if ((e.datos.banderas ?? []).length) partes2.push(`Revisar: ${e.datos.banderas.map((b) => BANDERA[b] ?? b).join(', ')}`);
@@ -323,6 +326,22 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
       if (col === porFila) { col = 0; doc.x = MARGEN; doc.y = y + h + 30; } else { doc.y = y; }
     }
     if (col !== 0) { doc.x = MARGEN; doc.y += h + 30; }
+  }
+
+  const visitas = eventos.filter((e) => e.clase === 'visita').sort((a, b) => new Date(a.hora) - new Date(b.hora));
+  if (visitas.length) {
+    subtitulo('Visitas y rondines');
+    tabla(
+      [{ t: 'Fecha y hora', w: 0.2 }, { t: 'Registro', w: 0.14 }, { t: 'Lugar', w: 0.24 }, { t: 'Evidencia', w: 0.34 }, { t: 'Evento', w: 0.08 }],
+      visitas.map((e) => ({
+        celdas: [
+          fechaHora(e.hora), { llegada: 'Llegada', salida: 'Salida', punto: 'Punto de rondín' }[e.datos.accion],
+          [e.datos.lugar_nombre, e.datos.punto_nombre, e.datos.nota].filter(Boolean).join('\n'), evidencia(e), e.id,
+        ],
+        color: (e.datos.banderas ?? []).length ? C.alerta : C.texto,
+      })),
+      { tam: 7.8 },
+    );
   }
 
   // ---------- 4. Correcciones ----------

@@ -17,11 +17,12 @@ export class ErrorApi extends Error {
   constructor(status, mensaje, datos) { super(mensaje); this.status = status; this.datos = datos; }
 }
 
-async function pedir(metodo, ruta, { body, headers = {} } = {}) {
+async function pedir(metodo, ruta, { body, headers = {}, signal } = {}) {
   const r = await fetch(`/api${ruta}`, {
     method: metodo,
     headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
     body: body ? JSON.stringify(body) : undefined,
+    signal,
   });
   const datos = (r.headers.get('content-type') ?? '').includes('json') ? await r.json() : await r.blob();
   if (!r.ok) throw new ErrorApi(r.status, datos?.error ?? `Error ${r.status}`, datos);
@@ -62,6 +63,14 @@ export const kiosco = {
 export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar'];
 
 export const rh = {
+  sitios: () => pedir('GET', '/rh/sitios', { headers: rhHeaders() }),
+  altaSitio: (body) => pedir('POST', '/rh/sitios', { body, headers: rhHeaders() }),
+  editarSitio: (id, body) => pedir('PATCH', `/rh/sitios/${id}`, { body, headers: rhHeaders() }),
+  asignarSitio: (id, empleado_ids) => pedir('PUT', `/rh/sitios/${id}/empleados`, { body: { empleado_ids }, headers: rhHeaders() }),
+  altaPunto: (id, nombre) => pedir('POST', `/rh/sitios/${id}/puntos`, { body: { nombre }, headers: rhHeaders() }),
+  editarPunto: (id, body) => pedir('PATCH', `/rh/puntos/${id}`, { body, headers: rhHeaders() }),
+  campo: (fecha) => pedir('GET', `/rh/campo?fecha=${fecha}`, { headers: rhHeaders() }),
+  foto: (id) => pedir('GET', `/rh/fotos/${id}`, { headers: rhHeaders() }),
   usuarios: () => pedir('GET', '/rh/usuarios', { headers: rhHeaders() }),
   altaUsuario: (body) => pedir('POST', '/rh/usuarios', { body, headers: rhHeaders() }),
   editarUsuario: (id, body) => pedir('PATCH', `/rh/usuarios/${id}`, { body, headers: rhHeaders() }),
@@ -109,6 +118,12 @@ export const yo = {
   estado: () => pedir('GET', '/yo', { headers: yoHeaders() }),
   checar: (tipo, lugar) => pedir('POST', '/yo/checar', { body: { tipo, lugar, hora_dispositivo: new Date().toISOString() }, headers: yoHeaders() }),
   salir: () => pedir('POST', '/yo/salir', { headers: yoHeaders() }),
+  /** Registro de campo. Con poca señal se corta a los 25 s para no dejar esperando: queda guardado y se reintenta. */
+  async campo(ruta, body) {
+    const corte = new AbortController();
+    const t = setTimeout(() => corte.abort(), 25_000);
+    try { return await pedir('POST', `/yo/${ruta}`, { body, headers: yoHeaders(), signal: corte.signal }); } finally { clearTimeout(t); }
+  },
   registros: () => pedir('GET', '/yo/registros', { headers: yoHeaders() }),
   correccion: (body) => pedir('POST', '/yo/correccion', { body, headers: yoHeaders() }),
 };

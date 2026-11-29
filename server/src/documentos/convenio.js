@@ -3,7 +3,7 @@
 // El texto exacto que se envía queda guardado en la bitácora con su hash, así siempre se puede
 // demostrar qué firmó cada persona aunque la plantilla cambie después.
 
-export const VERSION_DOCUMENTOS = '2026-11-v1';
+export const VERSION_DOCUMENTOS = '2026-11-v2';
 
 const EVIDENCIA = {
   presencial:
@@ -11,9 +11,10 @@ const EVIDENCIA = {
     + 'una fotografía del rostro para acreditar quién realizó el registro. El sistema detecta si hay un rostro en la imagen, pero no '
     + 'identifica a la persona ni genera plantillas biométricas',
   campo:
-    'desde la aplicación instalada en el teléfono celular dado de alta para el TRABAJADOR, o en la tablet de la oficina cuando así se '
-    + 'indique. Al registrar desde el celular se toma una fotografía (selfie) y la ubicación GPS ÚNICAMENTE en el momento exacto del '
-    + 'registro. La aplicación NO rastrea la ubicación durante la jornada ni fuera de ella',
+    'desde "Mi checador" en el teléfono celular vinculado por EL TRABAJADOR, o en la tablet (kiosco) cuando así se '
+    + 'indique. Al registrar su entrada o salida desde el celular se toma una fotografía (selfie) y la ubicación GPS ÚNICAMENTE en ese momento; '
+    + 'en las visitas y los puntos de rondín que registre se toma solo la ubicación. Si sale a comer y regresa registrando desde el celular, NO se toman fotografía ni '
+    + 'ubicación. La tablet toma una fotografía en cada registro y no toma ubicación. La aplicación NO rastrea la ubicación durante la jornada ni fuera de ella',
   home_office:
     'desde la página web o la aplicación, con las acciones "Iniciar", "Pausa" y "Terminar". Se guarda la dirección IP y el tipo de '
     + 'dispositivo. NO se registra la ubicación exacta del domicilio, ni se monitorea la pantalla, el teclado o la cámara',
@@ -28,7 +29,7 @@ const EVIDENCIA = {
 
 const DATOS_POR_MODALIDAD = {
   presencial: 'fotografía del rostro tomada al momento de registrar',
-  campo: 'fotografía (selfie) y ubicación GPS tomadas solo al momento de registrar; identificador del teléfono vinculado',
+  campo: 'fotografía (selfie) al registrar entrada y salida desde el celular; fotografía en cada registro desde la tablet; ubicación GPS solo al registrar desde el celular su entrada, salida, visitas y puntos de rondín (nunca en las pausas para comer); dirección IP; identificador del teléfono vinculado',
   home_office: 'dirección IP y tipo de dispositivo al momento de registrar (sin ubicación exacta del domicilio)',
   hibrido: 'fotografía del rostro al registrar en el centro de trabajo; al registrar fuera de él, dirección IP, tipo de dispositivo y el lugar declarado (domicilio u otro), sin ubicación exacta',
 };
@@ -48,7 +49,7 @@ export function documentosPara(empresa, empleado) {
     `Que celebran ${patron}${rfc} (en adelante, "LA EMPRESA") y ${trab}, número de empleado ${empleado.numero} (en adelante, "EL TRABAJADOR"), conforme al artículo 132, fracción XXXIV, de la Ley Federal del Trabajo.`,
     `PRIMERA. Objeto. Las partes acuerdan que la hora de inicio y de término de la jornada, así como las pausas para tomar alimentos, se registrarán por medios electrónicos en el sistema Checador 2027, y que dicho registro será el medio para acreditar la jornada efectivamente laborada.`,
     `SEGUNDA. Forma de registro. EL TRABAJADOR, en modalidad ${MODALIDAD_TEXTO[mod]}, registrará su entrada, salida a comer, regreso y salida ${EVIDENCIA[mod]}.`,
-    `TERCERA. Hora del registro. La hora de cada registro es la del servidor del sistema y no la del dispositivo, de modo que no puede ser modificada por ninguna de las partes.`,
+    `TERCERA. Hora del registro. La hora de cada registro es la del servidor del sistema y no la del dispositivo, de modo que no puede ser modificada por ninguna de las partes.${mod === 'campo' ? ' Cuando no haya señal, el registro se guarda en el teléfono y se envía después: su hora será la del teléfono, ajustada con su diferencia respecto al servidor al enviarse, y quedará señalado como "sin conexión" junto con la hora en que se recibió.' : ''}`,
     `CUARTA. Inalterabilidad. Los registros no se borran ni se editan. Si EL TRABAJADOR olvida registrar o considera que un registro es incorrecto, podrá solicitar una corrección indicando el motivo; la corrección se agrega al historial con quién la pidió, quién la autorizó y cuándo, y el registro original se conserva.`,
     `QUINTA. Confirmación semanal. Cada semana EL TRABAJADOR recibirá por WhatsApp o SMS el resumen de sus horas ordinarias y extraordinarias. Podrá confirmarlo con el código que reciba o manifestar su inconformidad; en este último caso LA EMPRESA revisará el registro y le enviará un resumen corregido. La confirmación no impide a EL TRABAJADOR ejercer los derechos que la ley le otorga.`,
     `SEXTA. Tiempo extraordinario. El tiempo extraordinario solo se laborará cuando LA EMPRESA lo autorice, se registrará en el sistema y se pagará conforme a la Ley Federal del Trabajo. Si EL TRABAJADOR continúa laborando después de cumplir su jornada, el sistema lo registrará como tiempo extraordinario.`,

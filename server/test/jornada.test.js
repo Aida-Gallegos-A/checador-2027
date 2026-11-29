@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calcularJornadas, calcularSemana, checadasEfectivas, inicioDelDiaLocal, lugarDe, lunesDe, reglaDelAnio, alertasSemana,
-  minutosDeRetardo, normalizarHora,
+  avisosJornada, comidasPorRevisar, minutosDeRetardo, normalizarHora,
 } from '../src/lib/jornada.js';
 
 const Z = 'America/Mexico_City';
@@ -129,6 +129,20 @@ test('una corrección aprobada reemplaza al original sin borrarlo', () => {
   const efectivas = checadasEfectivas(eventos);
   assert.deepEqual(efectivas.map((c) => c.id), [3, 2]);
   assert.equal(efectivas[0].corregida, true);
+});
+
+test('comida: avisos al trabajador y jornadas por revisar', () => {
+  const f = '2027-01-05';
+  const abierta = { incompleta: true, entrada: en(f, '09:00'), minutosComida: 0 };
+  const a = (hhmm, x = {}, enPausa = false) => avisosJornada({ ...abierta, ...x }, { ahora: en(f, hhmm), enPausa, diariaMin: 480 });
+  assert.deepEqual(a('13:59'), []);
+  assert.deepEqual(a('14:00'), ['sin_comida']);
+  assert.deepEqual(a('14:00', {}, true), [], 'está comiendo');
+  assert.deepEqual(a('15:00', { minutosComida: 20 }), ['comida_corta']);
+  assert.deepEqual(a('19:01', { minutosComida: 40 }), ['jornada_abierta']);
+  assert.deepEqual(avisosJornada(null, { ahora: en(f, '19:00'), diariaMin: 480 }), []);
+  const j = (minutosTrabajados, minutosComida, incompleta = false) => ({ minutosTrabajados, minutosComida, incompleta });
+  assert.equal(comidasPorRevisar([j(480, 0), j(480, 29), j(480, 30), j(300, 0), j(480, 0, true)]).length, 2);
 });
 
 test('hora de entrada: formatos que se aceptan', () => {

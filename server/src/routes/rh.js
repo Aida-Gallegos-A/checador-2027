@@ -2,12 +2,14 @@
 import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
-import { fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
+import { comidasPorRevisar, fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
 import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
+import { VERSION_DOCUMENTOS } from '../documentos/convenio.js';
 import { generarExpediente } from '../expediente.js';
+import { rutasCampo } from './campo.js';
 import {
   armarResumen, cupoEmpleados, empleadosActivos, estadoFirmas, listarCorrecciones,
   remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
@@ -31,6 +33,7 @@ export function rutasRh(db) {
     }
     next();
   });
+  r.use(rutasCampo(db));
   const soloAdmin = (req, res, next) => (req.usuario.rol === 'admin' ? next() : res.status(403).json({ error: 'Solo un administrador de la empresa puede hacer esto' }));
   const sinCupo = (_req, c, faltan = 1) => c.libres < faltan
     ? `Tu plan permite hasta ${c.limite} empleados activos y ya tienes ${c.activos}. Da de baja a alguien o escríbenos para ampliar tu plan.`
@@ -65,6 +68,10 @@ export function rutasRh(db) {
     const alertas = [
       ...filas.flatMap((f) => f.alertas.map((a) => ({ ...a, empleado_id: f.empleado.id }))),
       ...filas.flatMap((f) => alertasNom037(f.empleado, f.remoto)),
+      ...semanas.map((s) => [s.empleado, comidasPorRevisar(s.jornadas).length]).filter(([, n]) => n > 0).map(([e, n]) => ({
+        nivel: 'media', codigo: 'comida', empleado_id: e.id,
+        mensaje: `${e.nombre}: ${n} ${n === 1 ? 'jornada' : 'jornadas'} sin comida registrada o con menos de 30 min`,
+      })),
       ...filas.filter((f) => f.semana.retardos >= 3).map((f) => ({
         nivel: 'media', codigo: 'retardos', empleado_id: f.empleado.id,
         mensaje: `${f.empleado.nombre} lleva ${f.semana.retardos} retardos esta semana (${f.semana.minutosRetardo} min en total)`,
@@ -468,8 +475,11 @@ export function rutasRh(db) {
     const enviados = [];
     const omitidos = [];
     for (const e of empleados) {
-      const actual = estado.get(e.id)?.estado ?? 'sin_enviar';
-      if (actual === 'firmado') { if (ids) omitidos.push({ empleado: e.nombre, motivo: 'Ya firmó' }); continue; }
+      const previo = estado.get(e.id);
+      const actual = previo?.estado ?? 'sin_enviar';
+      // Campo: si firmó otra versión u otra modalidad, se puede pedir (por nombre) que firme el convenio vigente.
+      const desactualizado = e.modalidad === 'campo' && (previo?.version !== VERSION_DOCUMENTOS || previo?.modalidad !== 'campo');
+      if (actual === 'firmado' && !(ids && desactualizado)) { if (ids) omitidos.push({ empleado: e.nombre, motivo: 'Ya firmó' }); continue; }
       if (!ids && actual !== 'sin_enviar') continue;
       if (!e.telefono) { omitidos.push({ empleado: e.nombre, motivo: 'Sin teléfono' }); continue; }
       const r = await enviarConvenio(db, req.empresa, e, { enviadoPor: limpio(req.body?.registrado_por) ?? 'RH' });
@@ -823,5 +833,9 @@ const TEXTO_BANDERA = {
   hora_dispositivo_no_cuadra: 'la hora del dispositivo no cuadra con la del servidor',
   secuencia_irregular: 'checada fuera de secuencia (p. ej. dos entradas seguidas)',
   fuera_de_zona: 'checó lejos del sitio esperado',
-  sin_conexion: 'registro enviado sin conexión',
+  sin_conexion: 'registro enviado sin conexión (hora del teléfono)',
+  sin_ubicacion: 'checada de campo sin ubicación',
+  gps_impreciso: 'ubicación poco precisa',
+  sin_convenio: 'checó sin convenio firmado: no se guardó selfie ni ubicación',
+  fuera_de_jornada: 'registro de campo fuera de su jornada',
 };

@@ -1,19 +1,22 @@
 // "Mi checador": el trabajador registra desde su celular o computadora (home office e híbridos).
 // El dispositivo se vincula una vez con un código por WhatsApp; después se identifica con un token
-// que solo se guarda como hash. Se registra IP y dispositivo, nunca la ubicación del domicilio.
+// que solo se guarda como hash. A distancia se registra IP y dispositivo, nunca la ubicación
+// del domicilio. Solo en modalidad de campo se toman selfie y GPS, únicamente al momento de registrar.
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, sha256 } from '../lib/cadena.js';
 import {
-  fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, lunesDe, minutosDeRetardo, normalizarHora, sumarDias,
+  avisosJornada, fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, lunesDe, minutosDeRetardo, normalizarHora, sumarDias,
 } from '../lib/jornada.js';
 import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, igualSeguro } from '../lib/seguridad.js';
 import { normalizarTelefono } from './rh.js';
 import { limitador } from '../lib/limitador.js';
+import { guardarFoto } from '../lib/almacen.js';
+import { evaluarUbicacion, horaDeEnvio, ID_CLIENTE, normalizarGps } from '../lib/campo.js';
 import {
-  instanteLocal, listarCorrecciones, obtenerEmpresa, secuenciaValida, semanasDeEmpleados, solicitarCorreccion,
-  TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
+  instanteLocal, listarCorrecciones, obtenerEmpresa, secuenciaValida, semanasDeEmpleados, sitiosDeEmpleado, solicitarCorreccion,
+  tieneConvenioFirmado, TIPOS_CHECADA, tiposPermitidos, ultimaChecada, ultimaChecadaAntes, visitaAbierta,
 } from '../servicios.js';
 
 const DIAS_REVISION = 7;
@@ -123,12 +126,19 @@ export function rutasYo(db) {
     const [s] = await semanasDeEmpleados(db, req.empresa, [t], lunesDe(hoy));
     const ultima = await ultimaChecada(db, t.empresa_id, t.id);
     const tipoUltimo = ultima?.datos.tipo;
+    const campo = t.modalidad === 'campo' ? await sitiosDeEmpleado(db, t.empresa_id, t.id) : null;
     const enTramo = tipoUltimo === 'entrada' || tipoUltimo === 'regreso_comida';
     const jornadaHoy = [...s.jornadas].reverse().find((j) => j.incompleta || j.fecha === hoy) ?? null;
     const enCurso = jornadaHoy?.incompleta ?? false;
 
     res.json({
-      empleado: { nombre: t.nombre, numero: t.numero, modalidad: t.modalidad, tipo_jornada: t.tipo_jornada },
+      avisos: avisosJornada(jornadaHoy, { ahora, enPausa: tipoUltimo === 'salida_comida', diariaMin: (JORNADA_DIARIA[t.tipo_jornada] ?? 8) * 60 }),
+      campo: campo && {
+        sitios: campo.sitios.map(({ id, nombre }) => ({ id, nombre })), asignados: campo.asignados,
+        convenio_firmado: await tieneConvenioFirmado(db, t.empresa_id, t.id),
+        visita: await visitaAbierta(db, t.empresa_id, t.id),
+      },
+      empleado: { id: t.id, nombre: t.nombre, numero: t.numero, modalidad: t.modalidad, tipo_jornada: t.tipo_jornada },
       empresa: req.empresa.nombre,
       dispositivo: t.descripcion,
       puede_remoto: MODALIDADES_REMOTAS.includes(t.modalidad),
@@ -154,8 +164,137 @@ export function rutasYo(db) {
     });
   });
 
+  // ---------- Campo ----------
+  // Un registro repetido (mismo id_cliente) devuelve el que ya existe: reenviar nunca duplica.
+  const yaRegistrado = async (tx, t, idCliente) => (await tx.query(
+    `SELECT id, clase, hora, datos FROM bitacora WHERE empresa_id = $1 AND empleado_id = $2 AND datos->>'id_cliente' = $3`,
+    [t.empresa_id, t.id, idCliente],
+  )).rows[0];
+
+  /** Guarda un evento de campo una sola vez. `armar(tx, hora)` devuelve sus datos. */
+  async function registrarCampo(req, clase, envio, armar) {
+    const t = req.trabajador;
+    const idCliente = req.body.id_cliente;
+    try {
+      return await db.transaction(async (tx) => {
+        // Bloquea la cadena primero: dos envíos simultáneos se atienden uno por uno.
+        await tx.query(`SELECT 1 FROM cadena_cabeza WHERE empresa_id = $1 FOR UPDATE`, [t.empresa_id]);
+        const ya = await yaRegistrado(tx, t, idCliente);
+        if (ya) return ya;
+        const datos = await armar(tx, envio.hora ?? new Date());
+        return agregarEvento(tx, { empresa_id: t.empresa_id, empleado_id: t.id, clase, hora: envio.hora, datos: { ...datos, id_cliente: idCliente } });
+      });
+    } catch (e) {
+      const ya = e.code === '23505' ? await yaRegistrado(db, t, idCliente) : null;
+      if (ya) return ya;
+      throw e;
+    }
+  }
+
+  /** Valida lo común de un registro de campo. Responde el error y devuelve null si algo no cuadra. */
+  async function prepararCampo(req, res) {
+    const t = req.trabajador;
+    const b = req.body ?? {};
+    if (!ID_CLIENTE.test(String(b.id_cliente ?? ''))) { res.status(400).json({ error: 'Falta el identificador del registro' }); return null; }
+    const envio = horaDeEnvio(b);
+    if (envio.error) { res.status(400).json({ error: envio.error }); return null; }
+    const banderas = [...envio.banderas];
+    const evidencia = { ip: req.ip, dispositivo: t.descripcion, dispositivo_id: t.dispositivo_id };
+    const consentido = await tieneConvenioFirmado(db, t.empresa_id, t.id);
+    const gps = consentido ? normalizarGps(b.gps) : null;
+    if (gps) evidencia.gps = gps;
+    if (!consentido) banderas.push('sin_convenio'); // se registra la hora, pero sin selfie ni ubicación
+    const disp = new Date(b.hora_dispositivo ?? NaN);
+    const dispValida = !Number.isNaN(+disp);
+    if (b.sin_conexion !== true && dispValida && Math.abs(Date.now() - disp) > DESFASE_MAX_MS) banderas.push('hora_dispositivo_no_cuadra');
+    return { envio, banderas, evidencia, consentido, gps, hora_dispositivo: dispValida ? disp.toISOString() : null };
+  }
+
+  async function checarCampo(req, res) {
+    const t = req.trabajador;
+    const { tipo, foto } = req.body;
+    // La comida es tiempo libre: ahí no se guarda selfie ni ubicación, aunque el teléfono las mande.
+    const pausa = tipo === 'salida_comida' || tipo === 'regreso_comida';
+    const p = await prepararCampo(req, res);
+    if (!p) return;
+    if (pausa) {
+      delete p.evidencia.gps;
+      p.banderas = p.banderas.filter((x) => x !== 'sin_convenio');
+    } else if (p.consentido) {
+      const f = await guardarFoto(foto);
+      if (f) Object.assign(p.evidencia, f); else p.banderas.push('sin_foto');
+      const { sitios, asignados } = await sitiosDeEmpleado(db, t.empresa_id, t.id);
+      const u = evaluarUbicacion(p.gps, sitios, asignados);
+      p.banderas.push(...u.banderas);
+      if (u.sitio) p.evidencia.sitio = u.sitio;
+    }
+    const evento = await registrarCampo(req, 'checada', p.envio, async (tx, hora) => {
+      const ultima = await ultimaChecadaAntes(tx, t.empresa_id, t.id, hora);
+      if (!secuenciaValida(ultima?.datos.tipo, tipo)) p.banderas.push('secuencia_irregular');
+      return { tipo, origen: 'app', lugar: 'campo', hora_dispositivo: p.hora_dispositivo, ...p.envio.datos, evidencia: p.evidencia, banderas: p.banderas };
+    });
+    if (evento.clase !== 'checada') return res.status(409).json({ error: 'Ese identificador ya se usó en otro registro' });
+    const z = req.empresa.zona_horaria;
+    const d = evento.datos;
+    res.status(201).json({
+      id: evento.id, tipo: d.tipo, hora: evento.hora, lugar: 'campo', banderas: d.banderas, sitio: d.evidencia.sitio ?? null,
+      retardo_min: d.tipo === 'entrada' ? minutosDeRetardo(evento.hora, fechaLocal(evento.hora, z), t.hora_entrada, req.empresa.tolerancia_retardo_min, z) : null,
+    });
+  }
+
+  // Visitas (llegada / salida) y puntos de rondín (QR). No cuentan horas: son constancia de dónde estuvo.
+  r.post('/visita', async (req, res) => {
+    const t = req.trabajador;
+    if (t.modalidad !== 'campo') return res.status(403).json({ error: 'Las visitas y rondines son para personal de campo' });
+    const b = req.body ?? {};
+    if (!['llegada', 'salida', 'punto'].includes(b.accion)) return res.status(400).json({ error: 'Acción inválida' });
+    const texto = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+    const datos = { accion: b.accion, nota: texto(b.nota, 500), sitio_id: null, lugar_nombre: null };
+    let sitio = null;
+    if (b.accion === 'punto') {
+      const { rows: [punto] } = await db.query(
+        `SELECT p.id, p.nombre, s.id AS sitio_id, s.nombre AS sitio, s.lat, s.lng, s.radio_m
+           FROM puntos_ronda p JOIN sitios s ON s.id = p.sitio_id
+          WHERE p.codigo = $1 AND p.empresa_id = $2 AND p.activo AND s.activo`,
+        [String(b.punto ?? ''), t.empresa_id],
+      );
+      if (!punto) return res.status(404).json({ error: 'Este código de rondín no es de tu empresa o ya no está activo' });
+      sitio = { id: punto.sitio_id, nombre: punto.sitio, lat: punto.lat, lng: punto.lng, radio_m: punto.radio_m };
+      Object.assign(datos, { punto_id: punto.id, punto_nombre: punto.nombre, sitio_id: sitio.id, lugar_nombre: sitio.nombre });
+    } else if (b.sitio_id) {
+      const { rows: [s] } = await db.query(
+        `SELECT id, nombre, lat, lng, radio_m FROM sitios WHERE id = $1 AND empresa_id = $2`, [Number(b.sitio_id) || 0, t.empresa_id],
+      );
+      if (!s) return res.status(404).json({ error: 'Sitio no encontrado' });
+      sitio = s;
+      Object.assign(datos, { sitio_id: s.id, lugar_nombre: s.nombre });
+    } else {
+      datos.lugar_nombre = texto(b.lugar, 120);
+      if (!datos.lugar_nombre) return res.status(400).json({ error: 'Indica a qué cliente o lugar fuiste' });
+    }
+    const p = await prepararCampo(req, res);
+    if (!p) return;
+    if (p.consentido) {
+      const u = evaluarUbicacion(p.gps, sitio ? [sitio] : [], Boolean(sitio));
+      p.banderas.push(...u.banderas);
+      if (u.sitio) p.evidencia.sitio = u.sitio;
+    }
+    const evento = await registrarCampo(req, 'visita', p.envio, async (tx, hora) => {
+      const ultima = await ultimaChecadaAntes(tx, t.empresa_id, t.id, hora);
+      if (!ultima || ultima.datos.tipo === 'salida') p.banderas.push('fuera_de_jornada');
+      return { ...datos, hora_dispositivo: p.hora_dispositivo, ...p.envio.datos, evidencia: p.evidencia, banderas: p.banderas };
+    });
+    if (evento.clase !== 'visita') return res.status(409).json({ error: 'Ese identificador ya se usó en otro registro' });
+    const d = evento.datos;
+    res.status(201).json({ id: evento.id, accion: d.accion, hora: evento.hora, lugar: d.lugar_nombre, punto: d.punto_nombre ?? null, banderas: d.banderas });
+  });
+
   r.post('/checar', async (req, res) => {
     const t = req.trabajador;
+    if (t.modalidad === 'campo') {
+      if (!TIPOS_CHECADA.includes(req.body?.tipo)) return res.status(400).json({ error: 'Tipo de registro inválido' });
+      return checarCampo(req, res);
+    }
     if (!MODALIDADES_REMOTAS.includes(t.modalidad)) {
       return res.status(403).json({ error: 'Tu registro es en el kiosco de tu centro de trabajo. Si hoy trabajas desde casa, pide a RH que te cambie a modalidad híbrida.' });
     }

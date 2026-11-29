@@ -216,7 +216,7 @@ function Revision({ resultado, pin, onCancelar, onEnviada }) {
 }
 
 /** Cámara frontal con óvalo guía y cuenta regresiva 3-2-1; toma la foto sola. */
-function Camara({ onFoto }) {
+export function Camara({ onFoto }) {
   const video = useRef(null);
   const [cuenta, setCuenta] = useState(null);
   const [sinCamara, setSinCamara] = useState(false);

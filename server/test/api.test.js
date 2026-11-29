@@ -221,7 +221,7 @@ test('convenio: se envía al dar de alta, se lee y se firma con código', async 
   assert.equal(ver.status, 200);
   assert.equal(ver.body.documentos.length, 3);
   assert.match(ver.body.documentos[0].texto, /Rosa Campos/);
-  assert.match(ver.body.documentos[0].texto, /GPS ÚNICAMENTE en el momento/, 'el texto se adapta a la modalidad de campo');
+  assert.match(ver.body.documentos[0].texto, /GPS ÚNICAMENTE en ese momento/, 'el texto se adapta a la modalidad de campo');
 
   assert.equal((await api('POST', `/convenios/${convenio_id}/firmar`, JSONH, { codigo: codigo_demo })).status, 400, 'hay que marcar que acepta');
   const firma = await api('POST', `/convenios/${convenio_id}/firmar`, JSONH, { codigo: codigo_demo, acepto: true });

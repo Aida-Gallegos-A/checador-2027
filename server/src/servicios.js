@@ -4,6 +4,7 @@ import {
   fechaLocal, inicioDelDiaLocal, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
 import { agregarEvento } from './lib/cadena.js';
+import { VERSION_DOCUMENTOS } from './documentos/convenio.js';
 
 export const TIPOS_CHECADA = ['entrada', 'salida_comida', 'regreso_comida', 'salida'];
 
@@ -130,6 +131,58 @@ export async function ultimaChecada(db, empresaId, empleadoId) {
     [empresaId, empleadoId],
   );
   return rows[0] ?? null;
+}
+
+/** Última checada efectiva antes de un instante (los registros sin conexión llegan después de ocurrir). */
+export async function ultimaChecadaAntes(db, empresaId, empleadoId, hora) {
+  const { rows } = await db.query(
+    `SELECT id, clase, hora, datos FROM bitacora
+      WHERE empresa_id = $1 AND empleado_id = $2 AND clase IN ('checada', 'correccion_aprobada')
+        AND hora <= $3::timestamptz AND hora > $3::timestamptz - interval '36 hours'
+      ORDER BY hora DESC, id DESC LIMIT 1`,
+    [empresaId, empleadoId, hora],
+  );
+  return rows[0] ?? null;
+}
+
+// ---------- Campo ----------
+
+/** Sitios asignados al trabajador; si no tiene, todos los activos de la empresa (personal que se mueve). */
+export async function sitiosDeEmpleado(db, empresaId, empleadoId) {
+  const { rows } = await db.query(
+    `SELECT s.id, s.nombre, s.lat, s.lng, s.radio_m, (es.empleado_id IS NOT NULL) AS asignado
+       FROM sitios s LEFT JOIN empleado_sitios es ON es.sitio_id = s.id AND es.empleado_id = $2
+      WHERE s.empresa_id = $1 AND s.activo ORDER BY s.nombre`,
+    [empresaId, empleadoId],
+  );
+  const asignados = rows.filter((s) => s.asignado);
+  return { sitios: asignados.length ? asignados : rows, asignados: asignados.length > 0 };
+}
+
+/**
+ * ¿Su última respuesta fue firmar el convenio de CAMPO vigente? Sin eso no se guardan selfie ni ubicación:
+ * haber firmado otro convenio (presencial, híbrido) no cubre esos datos.
+ */
+export async function tieneConvenioFirmado(db, empresaId, empleadoId) {
+  const { rows: [e] } = await db.query(
+    `SELECT r.clase, c.datos->>'version' AS version, c.datos->>'modalidad' AS modalidad
+       FROM bitacora r JOIN bitacora c ON c.id = (r.datos->>'convenio_id')::int AND c.empresa_id = r.empresa_id
+      WHERE r.empresa_id = $1 AND r.empleado_id = $2 AND r.clase IN ('convenio_firmado', 'convenio_rechazado')
+      ORDER BY r.id DESC LIMIT 1`,
+    [empresaId, empleadoId],
+  );
+  return e?.clase === 'convenio_firmado' && e.modalidad === 'campo' && e.version === VERSION_DOCUMENTOS;
+}
+
+/** Visita en curso: la última llegada (36 h) sin salida posterior. */
+export async function visitaAbierta(db, empresaId, empleadoId) {
+  const { rows: [e] } = await db.query(
+    `SELECT id, hora, datos FROM bitacora WHERE empresa_id = $1 AND empleado_id = $2 AND clase = 'visita'
+        AND datos->>'accion' IN ('llegada', 'salida') AND hora > now() - interval '36 hours'
+      ORDER BY hora DESC, id DESC LIMIT 1`,
+    [empresaId, empleadoId],
+  );
+  return e?.datos.accion === 'llegada' ? { id: e.id, hora: e.hora, lugar: e.datos.lugar_nombre, sitio_id: e.datos.sitio_id } : null;
 }
 
 export function secuenciaValida(ultimoTipo, tipo) {

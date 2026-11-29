@@ -7,6 +7,7 @@ import { generarSal, hashCodigo, hashToken, indicePin } from './lib/seguridad.js
 import { armarResumen, empleadosActivos, obtenerEmpresa, semanasDeEmpleados } from './servicios.js';
 import { enviarConvenio } from './convenios.js';
 import { crearUsuario } from './lib/sesiones.js';
+import { evaluarUbicacion } from './lib/campo.js';
 
 const ZONA = 'America/Mexico_City';
 export const TOKEN_KIOSCO_DEMO = 'kiosco-demo';
@@ -60,6 +61,16 @@ export async function sembrarDemo(db) {
     }
   }
 
+  // Sitio de Pedro (guardia) con dos puntos de rondín.
+  const { rows: [sitio] } = await db.query(
+    `INSERT INTO sitios (empresa_id, nombre, lat, lng, radio_m) VALUES ($1, 'Bodega Centro', 19.4326, -99.1332, 150) RETURNING *`, [E],
+  );
+  await db.query(`INSERT INTO empleado_sitios (empleado_id, sitio_id) VALUES ($1, $2)`, [emp['4321'], sitio.id]);
+  for (const n of ['Acceso principal', 'Andén de carga']) {
+    await db.query(`INSERT INTO puntos_ronda (empresa_id, sitio_id, nombre, codigo) VALUES ($1, $2, $3, $4)`, [E, sitio.id, n, `demo-${sha256(`${E}:${n}`).slice(0, 16)}`]);
+  }
+  const conSitio = (gps) => ({ gps, sitio: evaluarUbicacion(gps, [sitio], true).sitio });
+
   /** Instante local: fecha 'YYYY-MM-DD' + 'HH:MM'. */
   const en = (fecha, hhmm) => {
     const [h, m] = hhmm.split(':').map(Number);
@@ -107,11 +118,11 @@ export async function sembrarDemo(db) {
     // Pedro: guardia 12x12, cuatro turnos por semana (lun, mar, jue, vie). Paga extra doble y triple.
     if ([1, 2, 4, 5].includes(dow)) {
       const gps = { lat: 19.4326, lng: -99.1332, precision_m: 12 };
-      await checar('4321', fecha, 'entrada', '07:00', { origen: 'app', evidencia: { gps } });
+      await checar('4321', fecha, 'entrada', '07:00', { origen: 'app', evidencia: conSitio(gps) });
       const lejos = dow === 4 && semanaPasada;
       await checar('4321', fecha, 'salida', '19:05', {
         origen: 'app',
-        evidencia: { gps: lejos ? { lat: 19.36, lng: -99.18, precision_m: 30 } : gps },
+        evidencia: conSitio(lejos ? { lat: 19.36, lng: -99.18, precision_m: 30 } : gps),
         banderas: lejos ? ['fuera_de_zona'] : [],
       });
     }
