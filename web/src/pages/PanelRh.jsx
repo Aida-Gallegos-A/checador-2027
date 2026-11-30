@@ -1,5 +1,6 @@
 // Panel de RH: resumen con alertas, correcciones, firmas semanales e integridad/nómina.
 import { useCallback, useEffect, useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import Empleados from './Empleados.jsx';
 import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
@@ -53,9 +54,12 @@ function Panel({ usuario, onSalir, onTerminada }) {
   return (
     <div className="panel">
       <header className="panel-barra">
-        <div>
-          <p className="sobretitulo">Panel de RH</p>
-          <strong>{datos?.empresa ?? '…'}</strong>
+        <div className="con-marca">
+          <Marca />
+          <div>
+            <p className="sobretitulo">Panel de RH</p>
+            <strong>{datos?.empresa ?? '…'}</strong>
+          </div>
         </div>
         {semana && (
           <div className="selector-semana">

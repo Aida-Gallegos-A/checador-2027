@@ -61,7 +61,7 @@ export function rutasYo(db) {
       `INSERT INTO activaciones (empleado_id, codigo_sal, codigo_hash, expira) VALUES ($1, $2, $3, $4)`,
       [emp.id, sal, hashCodigo(sal, codigo), new Date(Date.now() + VIDA_CODIGO_MS)],
     );
-    await enviarWhatsApp(emp.telefono, `Tu código para activar Mi checador es ${codigo}. Vence en 10 minutos. Si no lo pediste, ignora este mensaje.`);
+    await enviarWhatsApp(emp.telefono, `Codiwork: tu código para activar Mi checador es ${codigo}. Vence en 10 minutos. Si no lo pediste, ignora este mensaje.`);
     res.json(process.env.MODO_DEMO === 'true' ? { ...respuesta, codigo_demo: codigo } : respuesta);
   });
 

@@ -1,4 +1,6 @@
-# Checador 2027
+# Codiwork
+
+_Antes "Checador 2027"; el repositorio y los identificadores internos conservan ese nombre._
 
 Registro electrónico de jornada **con evidencia legal**, para la reforma a la LFT (art. 132, fr. XXXIV)
 que obliga a llevar el registro desde el 1 de enero de 2027 y baja la jornada de 48 a 40 h entre 2026 y 2030.

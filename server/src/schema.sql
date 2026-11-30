@@ -1,4 +1,4 @@
--- Checador 2027 · Esquema
+-- Codiwork · Esquema
 -- Principio: todo lo que sirve como evidencia vive en `bitacora`, que es de solo-agregar
 -- y está encadenada con hash. Las tablas de catálogo (empresas, empleados, centros) sí se editan.
 

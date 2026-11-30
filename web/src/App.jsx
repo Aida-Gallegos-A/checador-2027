@@ -5,6 +5,7 @@ import Firma from './pages/Firma.jsx';
 import Convenio from './pages/Convenio.jsx';
 import MiChecador from './pages/MiChecador.jsx';
 import Plataforma from './pages/Plataforma.jsx';
+import Marca from './components/Marca.jsx';
 
 function useRuta() {
   const [ruta, setRuta] = useState(() => location.hash.slice(1) || '/');
@@ -29,7 +30,7 @@ export default function App() {
 
   return (
     <main className="inicio">
-      <p className="sobretitulo">Checador 2027</p>
+      <Marca grande />
       <h1>Registro de jornada con evidencia legal</h1>
       <p className="tenue">Elige qué pantalla abrir en este dispositivo.</p>
       <div className="inicio-opciones">

@@ -1,6 +1,7 @@
 // "Mi checador": el trabajador registra desde su celular o computadora cuando no está en la oficina.
 // Se vincula una vez con su celular y un código por WhatsApp. Se guarda IP y dispositivo, nunca su ubicación.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import {
   ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
 } from '../api.js';
@@ -161,6 +162,7 @@ function Activar({ onListo }) {
 
   return (
     <main className="inicio mi">
+      <Marca grande />
       <p className="sobretitulo">Mi checador</p>
       {paso === 'telefono' ? (
         <form className="formulario" onSubmit={intentar(async () => {
@@ -287,6 +289,7 @@ function Checador({ onDesvincular }) {
 
   return (
     <main className="inicio mi">
+      <Marca />
       <header className="mi-cabeza">
         <div>
           <p className="sobretitulo">{d.empresa}</p>

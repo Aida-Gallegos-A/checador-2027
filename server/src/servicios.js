@@ -4,7 +4,7 @@ import {
   fechaLocal, inicioDelDiaLocal, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
 import { agregarEvento } from './lib/cadena.js';
-import { VERSION_DOCUMENTOS } from './documentos/convenio.js';
+import { VERSIONES_CAMPO_VIGENTES } from './documentos/convenio.js';
 
 export const TIPOS_CHECADA = ['entrada', 'salida_comida', 'regreso_comida', 'salida'];
 
@@ -171,7 +171,7 @@ export async function tieneConvenioFirmado(db, empresaId, empleadoId) {
       ORDER BY r.id DESC LIMIT 1`,
     [empresaId, empleadoId],
   );
-  return e?.clase === 'convenio_firmado' && e.modalidad === 'campo' && e.version === VERSION_DOCUMENTOS;
+  return e?.clase === 'convenio_firmado' && e.modalidad === 'campo' && VERSIONES_CAMPO_VIGENTES.includes(e.version);
 }
 
 /** Visita en curso: la última llegada (36 h) sin salida posterior. */

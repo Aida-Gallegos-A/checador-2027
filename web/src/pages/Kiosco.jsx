@@ -1,5 +1,6 @@
 // Kiosco presencial: tipo de registro → PIN → "Hola, nombre" + cámara con cuenta regresiva → confirmación.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import { ErrorApi, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
 
 const INACTIVIDAD_MS = 20_000;
@@ -95,7 +96,7 @@ export default function Kiosco() {
   return (
     <main className="kiosco">
       <header className="kiosco-barra">
-        <span>{info ? `${info.empresa} · ${info.centro}` : 'Checador 2027'}</span>
+        <span className="con-marca"><Marca />{info && <span>{info.empresa} · {info.centro}</span>}</span>
         <span className="kiosco-reloj">{hora(ahora + desfase)}</span>
       </header>
 

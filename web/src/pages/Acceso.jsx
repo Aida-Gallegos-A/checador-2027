@@ -1,5 +1,6 @@
 // Inicio de sesión con correo y contraseña, y cambio de contraseña (obligatorio con la temporal).
 import { useCallback, useEffect, useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import { auth, tokens } from '../api.js';
 
 /** Estado de la sesión: undefined = revisando, null = sin sesión, objeto = usuario. */
@@ -38,6 +39,7 @@ export function Acceso({ titulo, onEntrar }) {
 
   return (
     <main className="inicio acceso">
+      <Marca grande />
       <p className="sobretitulo">{titulo}</p>
       <h1>Entrar</h1>
       <form className="formulario" onSubmit={enviar}>
@@ -87,6 +89,7 @@ export function CambiarContrasena({ usuario, obligatorio, onListo, onCancelar })
   if (!obligatorio) return formulario;
   return (
     <main className="inicio acceso">
+      <Marca grande />
       <p className="sobretitulo">Hola, {usuario.nombre}</p>
       <h1>Crea tu contraseña</h1>
       <p className="tenue">Entraste con una contraseña temporal. Elige una propia para continuar; solo tú la conocerás.</p>

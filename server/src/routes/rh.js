@@ -7,7 +7,7 @@ import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
-import { VERSION_DOCUMENTOS } from '../documentos/convenio.js';
+import { VERSIONES_CAMPO_VIGENTES } from '../documentos/convenio.js';
 import { generarExpediente } from '../expediente.js';
 import { rutasCampo } from './campo.js';
 import {
@@ -478,7 +478,7 @@ export function rutasRh(db) {
       const previo = estado.get(e.id);
       const actual = previo?.estado ?? 'sin_enviar';
       // Campo: si firmó otra versión u otra modalidad, se puede pedir (por nombre) que firme el convenio vigente.
-      const desactualizado = e.modalidad === 'campo' && (previo?.version !== VERSION_DOCUMENTOS || previo?.modalidad !== 'campo');
+      const desactualizado = e.modalidad === 'campo' && (!VERSIONES_CAMPO_VIGENTES.includes(previo?.version) || previo?.modalidad !== 'campo');
       if (actual === 'firmado' && !(ids && desactualizado)) { if (ids) omitidos.push({ empleado: e.nombre, motivo: 'Ya firmó' }); continue; }
       if (!ids && actual !== 'sin_enviar') continue;
       if (!e.telefono) { omitidos.push({ empleado: e.nombre, motivo: 'Sin teléfono' }); continue; }

@@ -3,7 +3,9 @@
 // El texto exacto que se envía queda guardado en la bitácora con su hash, así siempre se puede
 // demostrar qué firmó cada persona aunque la plantilla cambie después.
 
-export const VERSION_DOCUMENTOS = '2026-11-v2';
+export const VERSION_DOCUMENTOS = '2026-11-v3';
+// v3 solo cambia el nombre del sistema (Codiwork): quien firmó v2 de campo no tiene que volver a firmar.
+export const VERSIONES_CAMPO_VIGENTES = ['2026-11-v2', '2026-11-v3'];
 
 const EVIDENCIA = {
   presencial:
@@ -47,7 +49,7 @@ export function documentosPara(empresa, empleado) {
   const convenio = [
     `CONVENIO PARA EL USO DEL REGISTRO ELECTRÓNICO DE JORNADA`,
     `Que celebran ${patron}${rfc} (en adelante, "LA EMPRESA") y ${trab}, número de empleado ${empleado.numero} (en adelante, "EL TRABAJADOR"), conforme al artículo 132, fracción XXXIV, de la Ley Federal del Trabajo.`,
-    `PRIMERA. Objeto. Las partes acuerdan que la hora de inicio y de término de la jornada, así como las pausas para tomar alimentos, se registrarán por medios electrónicos en el sistema Checador 2027, y que dicho registro será el medio para acreditar la jornada efectivamente laborada.`,
+    `PRIMERA. Objeto. Las partes acuerdan que la hora de inicio y de término de la jornada, así como las pausas para tomar alimentos, se registrarán por medios electrónicos en el sistema Codiwork, y que dicho registro será el medio para acreditar la jornada efectivamente laborada.`,
     `SEGUNDA. Forma de registro. EL TRABAJADOR, en modalidad ${MODALIDAD_TEXTO[mod]}, registrará su entrada, salida a comer, regreso y salida ${EVIDENCIA[mod]}.`,
     `TERCERA. Hora del registro. La hora de cada registro es la del servidor del sistema y no la del dispositivo, de modo que no puede ser modificada por ninguna de las partes.${mod === 'campo' ? ' Cuando no haya señal, el registro se guarda en el teléfono y se envía después: su hora será la del teléfono, ajustada con su diferencia respecto al servidor al enviarse, y quedará señalado como "sin conexión" junto con la hora en que se recibió.' : ''}`,
     `CUARTA. Inalterabilidad. Los registros no se borran ni se editan. Si EL TRABAJADOR olvida registrar o considera que un registro es incorrecto, podrá solicitar una corrección indicando el motivo; la corrección se agrega al historial con quién la pidió, quién la autorizó y cuándo, y el registro original se conserva.`,

@@ -1,6 +1,6 @@
 {
-  "name": "Mi checador",
-  "short_name": "Mi checador",
+  "name": "Codiwork · Mi checador",
+  "short_name": "Codiwork",
   "start_url": "/#/mi",
   "scope": "/",
   "display": "standalone",

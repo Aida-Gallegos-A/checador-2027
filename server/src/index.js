@@ -17,7 +17,7 @@ await asegurarUsuarioPlataforma(db);
 await avisarAltaPendiente(db);
 
 const servidor = crearApp(db).listen(puerto, () => {
-  console.log(`Checador 2027 · API en http://localhost:${puerto}`);
+  console.log(`Codiwork · API en http://localhost:${puerto}`);
   console.log(process.env.DATABASE_URL ? 'Base de datos: PostgreSQL' : 'Base de datos: PGlite');
 });
 

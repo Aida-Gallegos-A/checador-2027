@@ -1,6 +1,7 @@
 // Panel de quien opera el servicio: empresas cliente, su plan, su uso y su acceso.
 // No muestra evidencia de nadie: solo datos de cuenta y conteos.
 import { useCallback, useEffect, useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
 import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
 import { UnaSolaVez } from './Equipo.jsx';
@@ -51,6 +52,7 @@ function EntrarOAlta({ onEntrar }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
     <main className="inicio acceso">
+      <Marca grande />
       <p className="sobretitulo">Plataforma</p>
       <h1>Crea tu usuario</h1>
       <p className="tenue">Es la primera vez que entras. El código de alta aparece en el registro del servidor (Hostinger → tu sitio → Node.js → registros). Solo sirve una vez.</p>
@@ -91,9 +93,12 @@ function Panel({ usuario, onSalir, onTerminada }) {
   return (
     <div className="panel">
       <header className="panel-barra">
-        <div>
-          <p className="sobretitulo">Plataforma</p>
-          <strong>Empresas cliente</strong>
+        <div className="con-marca">
+          <Marca />
+          <div>
+            <p className="sobretitulo">Plataforma</p>
+            <strong>Empresas cliente</strong>
+          </div>
         </div>
         <div className="acciones">
           <span className="tenue">{usuario.correo}</span>

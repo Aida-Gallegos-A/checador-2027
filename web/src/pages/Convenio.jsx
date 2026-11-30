@@ -1,5 +1,6 @@
 // Página que abre el trabajador desde WhatsApp: escribe su código, lee los tres documentos y firma.
 import { useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import { convenios } from '../api.js';
 
 export default function Convenio({ convenioId }) {
@@ -38,6 +39,7 @@ export default function Convenio({ convenioId }) {
   if (!datos) {
     return (
       <main className="inicio">
+        <Marca grande />
         <p className="sobretitulo">Convenio de registro de jornada</p>
         <form className="formulario" onSubmit={intentar(async () => setDatos(await convenios.ver(convenioId, codigo)))}>
           <h1>Escribe tu código</h1>
@@ -54,6 +56,7 @@ export default function Convenio({ convenioId }) {
   const todosLeidos = leidos.size >= datos.documentos.length;
   return (
     <main className="inicio inicio-ancho">
+      <Marca grande />
       <p className="sobretitulo">{datos.empresa}</p>
       <h1>Hola, {datos.empleado.split(' ')[0]}</h1>
       <p className="tenue">Antes de usar el checador necesitamos tu acuerdo. Lee los tres documentos; explican qué se registra, qué no y cuáles son tus derechos.</p>

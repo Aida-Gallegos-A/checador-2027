@@ -115,7 +115,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   const generado = new Date();
   const doc = new PDFDocument({
     size: 'LETTER', margins: { top: MARGEN, bottom: MARGEN + 10, left: MARGEN, right: MARGEN }, bufferPages: true,
-    info: { Title: `Expediente de jornada - ${emp.nombre}`, Author: empresa.nombre, Subject: `Registro de jornada ${desde} a ${hasta}`, Creator: 'Checador 2027' },
+    info: { Title: `Expediente de jornada - ${emp.nombre}`, Author: empresa.nombre, Subject: `Registro de jornada ${desde} a ${hasta}`, Creator: 'Codiwork' },
   });
   const partes = [];
   doc.on('data', (b) => partes.push(b));
@@ -445,7 +445,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     const y = doc.page.height - MARGEN + 12;
     doc.page.margins.bottom = 0;
     doc.fillColor(C.tenue).font('Helvetica').fontSize(7)
-      .text(`${empresa.nombre} · Expediente de ${emp.nombre} · ${fechaCorta(desde)} al ${fechaCorta(hasta)}`, MARGEN, y, { width: ancho * 0.8, lineBreak: false })
+      .text(`${empresa.nombre} · Expediente de ${emp.nombre} · ${fechaCorta(desde)} al ${fechaCorta(hasta)} · Codiwork`, MARGEN, y, { width: ancho * 0.8, lineBreak: false })
       .text(`Página ${i + 1} de ${rango.count}`, MARGEN, y, { width: ancho, align: 'right', lineBreak: false });
   }
 

@@ -1,5 +1,6 @@
 // Página que abre el trabajador desde el enlace de WhatsApp para confirmar u objetar su semana.
 import { useState } from 'react';
+import Marca from '../components/Marca.jsx';
 import { fechaCorta, firmas, h } from '../api.js';
 
 export default function Firma({ resumenId }) {
@@ -30,6 +31,7 @@ export default function Firma({ resumenId }) {
 
   return (
     <main className="inicio">
+      <Marca grande />
       <p className="sobretitulo">Confirmación semanal de horas</p>
       {!resumen ? (
         <form className="formulario" onSubmit={intentar(async () => setResumen((await firmas.ver(resumenId, codigo)).resumen))}>

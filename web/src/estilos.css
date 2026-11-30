@@ -371,3 +371,12 @@ td { font-variant-numeric: tabular-nums; }
 .sitio .casilla { padding: 0.25rem 0; }
 .fecha-dia { align-items: center; margin: 0; }
 .fecha-dia input { width: auto; }
+
+/* ---------- Marca ---------- */
+.marca { display: inline-flex; align-items: center; gap: 0.45em; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; color: var(--texto); }
+.marca svg { width: 1.45em; height: 1.45em; flex: none; }
+.marca-grande { font-size: 1.6rem; margin-bottom: 1.5rem; }
+.panel-barra .marca, .kiosco .marca { color: #fff; }
+.con-marca { display: flex; align-items: center; gap: 0.5rem 1rem; flex-wrap: wrap; }
+.con-marca > .marca + * { border-left: 1px solid rgb(255 255 255 / 0.25); padding-left: 1rem; }
+@media (max-width: 640px) { .con-marca > .marca + * { border-left: 0; padding-left: 0; flex-basis: 100%; } }
