@@ -7,7 +7,7 @@ import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
 import { UnaSolaVez } from './Equipo.jsx';
 
 // Precio mensual de lista (sin IVA) para estimar el ingreso. Corporativo se cotiza aparte.
-const PRECIO = { esencial: () => 590, negocio: () => 1290, empresa: (e) => 35 * e.empleados_activos, corporativo: () => 0 };
+const PRECIO = { esencial: () => 690, negocio: () => 1490, empresa: (e) => 1490 + 39 * Math.max(0, e.empleados_activos - 30), corporativo: () => 0 };
 const dinero = (n) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
 const hoyISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 const fechaISO = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
