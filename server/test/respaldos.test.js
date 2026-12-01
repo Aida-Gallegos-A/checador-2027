@@ -14,7 +14,8 @@ import { estadoCuenta } from '../src/lib/cuenta.js';
 import { fechaLocal, sumarDias } from '../src/lib/jornada.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { crc32 } from '../src/lib/zip.js';
-import { eliminarEmpresa, respaldarEmpresa, restaurarEmpresa, revisarCopia, tareasDiarias } from '../src/respaldos.js';
+import { eliminarEmpresa, respaldarEmpresa, restaurarEmpresa, tareasDiarias } from '../src/respaldos.js';
+import { revisarCopia } from '../src/lib/copia.js';
 
 let db, server, base, dir, PLAT, A, B;
 const J = { 'content-type': 'application/json' };

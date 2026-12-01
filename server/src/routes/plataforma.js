@@ -6,6 +6,8 @@ import { agregarEvento } from '../lib/cadena.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { fechaLocal, sumarDias } from '../lib/jornada.js';
 import { limitador } from '../lib/limitador.js';
+import { crearLlaves, FRASE_MIN } from '../lib/sobre.js';
+import { llaveActual } from './externa.js';
 import { copiasEnDisco, eliminarEmpresa, respaldarEmpresa, restaurarEmpresa } from '../respaldos.js';
 import { hashToken, nuevoTokenKiosco } from '../lib/seguridad.js';
 import {
@@ -211,6 +213,30 @@ export function rutasPlataforma(db) {
 
   r.get('/bajas', async (_req, res) => {
     res.json((await db.query(`SELECT id, empresa_id, nombre, rfc, eventos, empleados, ultimo_hash, eliminado_por, eliminado_en, jsonb_array_length(archivos_pendientes) AS archivos_pendientes FROM bajas_empresa ORDER BY id DESC`)).rows);
+  });
+
+  // ---------- Copia externa ----------
+  const publicaCopia = (c) => c && {
+    creado_en: c.creado_en, creado_por: c.creado_por, ultimo_intento: c.ultimo_intento, ultima_copia: c.ultima_copia, archivos: c.archivos, errores: c.errores,
+  };
+  r.get('/copia-externa', async (_req, res) => res.json(publicaCopia(await llaveActual(db)) ?? null));
+
+  // Crea la llave y la conexión. La conexión anterior deja de servir. La frase se usa aquí y no se guarda.
+  r.post('/copia-externa', async (req, res) => {
+    const frase = String(req.body?.frase ?? '');
+    if (frase.trim().length < FRASE_MIN) return res.status(400).json({ error: `La frase debe tener al menos ${FRASE_MIN} caracteres` });
+    if (!await confirmarContrasena(req, res)) return;
+    if (frase === String(req.body?.contrasena ?? '')) return res.status(400).json({ error: 'La frase debe ser distinta de tu contraseña' });
+    const ll = await crearLlaves(frase);
+    const token = nuevoTokenKiosco();
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE copia_externa SET activa = false`);
+      await tx.query(
+        `INSERT INTO copia_externa (llave_id, publica, privada_cifrada, token_hash, creado_por) VALUES ($1, $2, $3::jsonb, $4, $5)`,
+        [ll.id, ll.publica, JSON.stringify(ll.privada_cifrada), hashToken(`externa:${token}`), req.usuario.correo],
+      );
+    });
+    res.status(201).json({ token });
   });
 
   r.get('/copias', async (_req, res) => res.json(await copiasEnDisco(db)));

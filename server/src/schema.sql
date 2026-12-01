@@ -209,6 +209,21 @@ CREATE TABLE IF NOT EXISTS respaldos (
   creado_por      text NOT NULL,
   creado_en       timestamptz NOT NULL DEFAULT now()
 );
+-- Copia externa: llave pública para cifrar (la privada va cifrada con una frase que no se guarda) y su conexión.
+CREATE TABLE IF NOT EXISTS copia_externa (
+  id               serial PRIMARY KEY,
+  llave_id         text NOT NULL UNIQUE,
+  publica          text NOT NULL,
+  privada_cifrada  jsonb NOT NULL,
+  token_hash       text NOT NULL UNIQUE,
+  activa           boolean NOT NULL DEFAULT true,
+  creado_por       text NOT NULL,
+  creado_en        timestamptz NOT NULL DEFAULT now(),
+  ultimo_intento   timestamptz,
+  ultima_copia     timestamptz,
+  archivos         int,
+  errores          int
+);
 -- Constancia de empresas eliminadas, sin datos de trabajadores.
 CREATE TABLE IF NOT EXISTS bajas_empresa (
   id                   serial PRIMARY KEY,

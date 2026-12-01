@@ -4,7 +4,8 @@ import { copyFile, mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { agregarEvento, HASH_GENESIS, hashEvento } from './lib/cadena.js';
+import { agregarEvento } from './lib/cadena.js';
+import { revisarCopia } from './lib/copia.js';
 import { fechaLocal } from './lib/jornada.js';
 import { dirAlmacen, dirRespaldos } from './lib/rutas.js';
 import { crearZip, ZIP_MAX_BYTES } from './lib/zip.js';
@@ -53,18 +54,6 @@ export async function leerEmpresa(db, empresaId) {
 
 const fotosDe = (tablas) => [...new Map(tablas.bitacora.map((e) => e.datos?.evidencia).filter((v) => FOTO.test(v?.foto_archivo ?? ''))
   .map((v) => [v.foto_archivo, v.foto_sha256])).entries()].map(([archivo, sha256]) => ({ archivo, sha256 }));
-
-/** Recalcula toda la cadena de una copia, sin base de datos. */
-export function revisarCopia(tablas) {
-  let previo = HASH_GENESIS;
-  for (const e of tablas.bitacora) {
-    if (e.prev_hash !== previo || hashEvento(e) !== e.hash) return { integra: false, total: tablas.bitacora.length, ultimo_hash: previo };
-    previo = e.hash;
-  }
-  const c = tablas.cadena_cabeza[0];
-  const integra = !c || (c.ultimo_hash === previo && c.total === tablas.bitacora.length);
-  return { integra, total: tablas.bitacora.length, ultimo_hash: previo };
-}
 
 // ---------- Exportación para el cliente ----------
 

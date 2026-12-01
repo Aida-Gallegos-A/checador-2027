@@ -98,6 +98,13 @@ cadena de evidencia.
 - **Eliminar**: cierre con plazo, sin retención legal, nombre exacto y contraseña. El candado de la bitácora solo permite borrar una
   empresa completa en esas condiciones. No cubre copias que haga el proveedor de hosting ni los registros del servidor.
 
+## Copia externa
+
+`herramientas/instalar-copia.cmd` programa en una computadora con Windows la bajada diaria de todo, cifrado (X25519 + AES-256-GCM), incluido
+`APP_SECRET`. La llave privada va cifrada con una frase que no se guarda: sin ella no hay recuperación. `comprobar-copia.cmd` verifica la
+copia. Para recuperar: `node herramientas/recuperar.mjs abrir <carpeta> <destino>`; pon `configuracion.json → variables` en el servidor nuevo
+(ajustando rutas), copia `empresa-*` a `RESPALDOS_DIR`, crea tu usuario de plataforma y usa **Recuperación y bajas → Restaurar**.
+
 ## Pruebas
 
 ```bash

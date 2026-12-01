@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoCuenta } from './Privacidad.jsx';
+import CopiaExterna from './CopiaExterna.jsx';
 import CuentaCliente, { CopiasYBajas, EstadoCuenta } from './CuentaCliente.jsx';
 import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
 import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
@@ -175,6 +176,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
             </div>
           )}
         </section>
+        <CopiaExterna onAviso={setAviso} />
         <CopiasYBajas version={version} onListo={(m) => { setAviso(m); recargar(); }} />
       </main>
 
