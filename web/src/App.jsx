@@ -6,6 +6,7 @@ import Convenio from './pages/Convenio.jsx';
 import MiChecador from './pages/MiChecador.jsx';
 import Plataforma from './pages/Plataforma.jsx';
 import Marca from './components/Marca.jsx';
+import Privacidad from './pages/Privacidad.jsx';
 
 function useRuta() {
   const [ruta, setRuta] = useState(() => location.hash.slice(1) || '/');
@@ -22,6 +23,7 @@ export default function App() {
   if (ruta.startsWith('/kiosco')) return <Kiosco />;
   if (ruta.startsWith('/rh')) return <PanelRh />;
   if (ruta.startsWith('/mi')) return <MiChecador />;
+  if (ruta.startsWith('/privacidad')) return <Privacidad />;
   if (ruta.startsWith('/plataforma')) return <Plataforma />;
   const firma = /^\/firma\/(\d+)/.exec(ruta);
   if (firma) return <Firma resumenId={Number(firma[1])} />;
@@ -47,6 +49,7 @@ export default function App() {
           <span>Horas contra el tope, correcciones, firmas e integridad.</span>
         </a>
       </div>
+      <p className="aviso-corto"><a href="#/privacidad">Aviso de privacidad</a></p>
     </main>
   );
 }

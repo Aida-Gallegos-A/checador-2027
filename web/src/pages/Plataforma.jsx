@@ -2,6 +2,8 @@
 // No muestra evidencia de nadie: solo datos de cuenta y conteos.
 import { useCallback, useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
+import { AvisoCuenta } from './Privacidad.jsx';
+import CuentaCliente, { CopiasYBajas, EstadoCuenta } from './CuentaCliente.jsx';
 import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
 import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
 import { UnaSolaVez } from './Equipo.jsx';
@@ -9,10 +11,10 @@ import { UnaSolaVez } from './Equipo.jsx';
 // Precio mensual de lista (sin IVA) para estimar el ingreso. Corporativo se cotiza aparte.
 const PRECIO = { esencial: () => 690, negocio: () => 1490, empresa: (e) => 1490 + 39 * Math.max(0, e.empleados_activos - 30), corporativo: () => 0 };
 const dinero = (n) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
-const hoyISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
 const fechaISO = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
 const fechaLarga = (f) => new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const enPrueba = (e) => e.activa && e.prueba_hasta && fechaISO(e.prueba_hasta) >= hoyISO();
+const enPrueba = (e) => e.cuenta.estado === 'prueba';
+const PAGANDO = ['activa', 'atraso', 'pago'];
 const panelUrl = () => `${location.origin}${location.pathname}#/rh`;
 
 export default function Plataforma() {
@@ -63,6 +65,7 @@ function EntrarOAlta({ onEntrar }) {
         <label>Contraseña (mínimo 8 caracteres)<input type="password" autoComplete="new-password" required minLength={8} value={f.contrasena} onChange={set('contrasena')} /></label>
         {error && <p className="error">{error}</p>}
         <button className="boton" disabled={ocupado}>{ocupado ? 'Creando…' : 'Crear usuario y entrar'}</button>
+        <AvisoCuenta />
       </form>
     </main>
   );
@@ -76,6 +79,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
   const [nueva, setNueva] = useState(false);
   const [editar, setEditar] = useState(null);
   const [acceso, setAcceso] = useState(null);
+  const [cuenta, setCuenta] = useState(null);
   const [credencial, setCredencial] = useState(null);
   const [version, setVersion] = useState(0);
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
@@ -86,8 +90,9 @@ function Panel({ usuario, onSalir, onTerminada }) {
     plataforma.planes().then(setPlanes).catch(fallo);
   }, [version, onTerminada]);
 
-  const activas = empresas?.filter((e) => e.activa) ?? [];
-  const pagando = activas.filter((e) => !enPrueba(e));
+  const activas = empresas?.filter((e) => e.cuenta.registra) ?? [];
+  const porCobrar = empresas?.filter((e) => ['atraso', 'pago'].includes(e.cuenta.estado)) ?? [];
+  const pagando = empresas?.filter((e) => PAGANDO.includes(e.cuenta.estado)) ?? [];
   const ingreso = pagando.reduce((s, e) => s + (PRECIO[e.plan]?.(e) ?? 0), 0);
 
   return (
@@ -113,7 +118,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
           <Indicador titulo="Empresas activas" valor={activas.length} nota={`${activas.filter(enPrueba).length} en prueba`} />
           <Indicador titulo="Empleados registrados" valor={activas.reduce((s, e) => s + e.empleados_activos, 0)} nota="activos, todas las empresas" />
           <Indicador titulo="Ingreso mensual estimado" valor={dinero(ingreso)} nota="precio de lista sin IVA; sin pruebas ni corporativos" />
-          <Indicador titulo="Suspendidas" valor={(empresas?.length ?? 0) - activas.length} />
+          <Indicador titulo="Por cobrar" valor={porCobrar.length} nota="con pago vencido" />
         </div>
 
         {credencial && (
@@ -151,13 +156,15 @@ function Panel({ usuario, onSalir, onTerminada }) {
                       <td><strong>{e.nombre}</strong><br /><span className="tenue">{e.rfc ?? 'Sin RFC'} · desde {fechaLarga(fechaISO(e.creado_en))}</span></td>
                       <td>{planes?.[e.plan]?.nombre ?? e.plan}</td>
                       <td><Uso activos={e.empleados_activos} limite={e.limite_empleados} /></td>
-                      <td><EstadoCuenta e={e} /></td>
+                      <td><EstadoCuenta c={e.cuenta} />{e.retencion_legal && <><br /><small className="texto-alerta">Retención legal</small></>}</td>
                       <td className="tenue">
                         {e.ultima_checada ? `Última checada ${fechaHora(e.ultima_checada)}` : 'Sin checadas'}<br />
-                        {e.ultimo_acceso ? `Panel ${fechaHora(e.ultimo_acceso)}` : 'Nadie ha entrado al panel'}
+                        {e.ultimo_acceso ? `Panel ${fechaHora(e.ultimo_acceso)}` : 'Nadie ha entrado al panel'}<br />
+                        {e.ultimo_respaldo ? `Respaldo ${fechaHora(e.ultimo_respaldo)}` : <span className="texto-alerta">Sin respaldo</span>}
                       </td>
                       <td className="celda-acciones">
                         <button className="enlace" onClick={() => setEditar(e)}>Plan y estado</button>
+                        <button className="enlace" onClick={() => setCuenta(e)}>Pago y cierre</button>
                         <button className="enlace" onClick={() => setAcceso(e)}>Acceso</button>
                       </td>
                     </tr>
@@ -168,8 +175,10 @@ function Panel({ usuario, onSalir, onTerminada }) {
             </div>
           )}
         </section>
+        <CopiasYBajas version={version} onListo={(m) => { setAviso(m); recargar(); }} />
       </main>
 
+      {cuenta && <CuentaCliente empresa={cuenta} onCerrar={() => setCuenta(null)} onListo={(m) => { setCuenta(null); setAviso(m); recargar(); }} />}
       {editar && planes && (
         <EditarCuenta empresa={editar} planes={planes} onCerrar={() => setEditar(null)}
           onGuardada={(msg) => { setEditar(null); setAviso(msg); recargar(); }} />
@@ -201,12 +210,6 @@ function Uso({ activos, limite }) {
       <span>{activos} / {limite}</span>
     </div>
   );
-}
-
-function EstadoCuenta({ e }) {
-  if (!e.activa) return <span className="estado estado-objetada">Suspendida</span>;
-  if (enPrueba(e)) return <span className="estado estado-pendiente">Prueba hasta {fechaLarga(fechaISO(e.prueba_hasta))}</span>;
-  return <span className="estado estado-firmada">Activa</span>;
 }
 
 function NuevaEmpresa({ planes, onCancelar, onCreada }) {
@@ -272,10 +275,10 @@ function EditarCuenta({ empresa, planes, onCerrar, onGuardada }) {
             </select>
           </label>
           <label>Límite de empleados activos<input type="number" min={1} required value={f.limite_empleados} onChange={(e) => setF({ ...f, limite_empleados: e.target.value })} /></label>
-          <label>Prueba gratis hasta (vacío = ya paga)<input type="date" value={f.prueba_hasta} onChange={(e) => setF({ ...f, prueba_hasta: e.target.value })} /></label>
+          <label>Prueba gratis hasta (vacío = sin prueba)<input type="date" value={f.prueba_hasta} onChange={(e) => setF({ ...f, prueba_hasta: e.target.value })} /></label>
           <label className="casilla">
             <input type="checkbox" checked={!f.activa} onChange={(e) => setF({ ...f, activa: !e.target.checked })} />
-            Suspender la cuenta (nadie entra al panel ni checa; los datos se conservan)
+            Suspensión total por uso indebido (nadie entra ni checa). Por falta de pago no hace falta: usa "Pago y cierre"
           </label>
           {error && <p className="error">{error}</p>}
           <div className="acciones">

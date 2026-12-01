@@ -3,9 +3,9 @@
 // El texto exacto que se envía queda guardado en la bitácora con su hash, así siempre se puede
 // demostrar qué firmó cada persona aunque la plantilla cambie después.
 
-export const VERSION_DOCUMENTOS = '2026-11-v3';
-// v3 solo cambia el nombre del sistema (Codiwork): quien firmó v2 de campo no tiene que volver a firmar.
-export const VERSIONES_CAMPO_VIGENTES = ['2026-11-v2', '2026-11-v3'];
+export const VERSION_DOCUMENTOS = '2026-12-v4';
+// v3 cambia el nombre del sistema y v4 completa el aviso; no piden datos nuevos: la firma de campo v2 sigue vigente.
+export const VERSIONES_CAMPO_VIGENTES = ['2026-11-v2', '2026-11-v3', '2026-12-v4'];
 
 const EVIDENCIA = {
   presencial:
@@ -38,6 +38,11 @@ const DATOS_POR_MODALIDAD = {
 
 const MODALIDAD_TEXTO = { presencial: 'presencial', campo: 'de campo', home_office: 'teletrabajo (home office)', hibrido: 'híbrida (parte en el centro de trabajo y parte a distancia)' };
 
+/** Solo el aviso de privacidad de la empresa, para consultarlo antes de registrar. */
+export function avisoPrivacidad(empresa, modalidad) {
+  return documentosPara(empresa, { nombre: '', numero: '', modalidad }).find((d) => d.clave === 'aviso_privacidad').texto;
+}
+
 export function documentosPara(empresa, empleado) {
   const patron = empresa.nombre;
   const rfc = empresa.rfc ? `, con RFC ${empresa.rfc}` : '';
@@ -66,11 +71,14 @@ export function documentosPara(empresa, empleado) {
     `Responsable. ${patron}${rfc}, con domicilio en ${domicilio}, es responsable del tratamiento de los datos personales que se describen a continuación, conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares.`,
     `Datos que se tratan. Nombre, número de empleado, puesto, teléfono celular, horas de entrada, salida y pausas, y ${DATOS_POR_MODALIDAD[mod]}.`,
     `Datos que NO se tratan. No se realiza reconocimiento facial ni se generan datos biométricos. No se rastrea la ubicación fuera del momento de registrar. No se monitorean pantallas, teclados ni conversaciones.`,
-    `Finalidades. (1) Cumplir la obligación de llevar un registro electrónico de la jornada (art. 132, fr. XXXIV, LFT); (2) calcular horas ordinarias y extraordinarias para el pago de salarios; (3) acreditar la jornada ante la autoridad laboral o en un procedimiento; (4) enviarle por WhatsApp o SMS los resúmenes semanales y códigos de firma.`,
-    `Transferencias. Los datos podrán entregarse a la Secretaría del Trabajo y Previsión Social y a autoridades laborales o jurisdiccionales cuando lo requieran, sin necesidad de su consentimiento. Los proveedores de tecnología (almacenamiento en la nube y mensajería) actúan como encargados y no pueden usar los datos para fines propios.`,
-    `Conservación. Durante la relación laboral y un año después de su terminación, salvo que una disposición legal o un procedimiento en curso exija conservarlos por más tiempo.`,
-    `Derechos ARCO. Puede solicitar el acceso, rectificación, cancelación u oposición al tratamiento de sus datos, en lo que no se oponga a obligaciones legales de LA EMPRESA, escribiendo a ${correo}.`,
-    `Cambios. Cualquier cambio a este aviso se le comunicará por el mismo medio por el que recibió este documento.`,
+    `Datos sensibles. No se solicitan datos personales sensibles. Al escribir un motivo de corrección u objeción, evite incluir información de salud u otra de ese tipo.`,
+    `Finalidades necesarias. (1) Llevar el registro electrónico de la jornada (art. 132, fr. XXXIV, LFT); (2) calcular horas ordinarias y extraordinarias para el pago de salarios; (3) acreditar la jornada ante la autoridad o en un procedimiento; (4) enviarle códigos, convenios, resúmenes y recordatorios por WhatsApp o SMS; (5) proteger el sistema y atender correcciones.`,
+    `Datos que se tratan con su consentimiento. ${mod === 'home_office' ? 'Para esta modalidad no se recaban fotografía ni ubicación. Si cambia de modalidad se le informará antes.' : `La fotografía${mod === 'campo' ? ' y la ubicación se usan' : ' se usa'} para corroborar el registro. Puede retirar su consentimiento en cualquier momento, sin efectos retroactivos, escribiendo a ${correo}; LA EMPRESA lo indicará en el sistema y, a partir de entonces, se registrará su hora sin ${mod === 'campo' ? 'fotografía ni ubicación' : 'fotografía'}. Retirarlo no dará lugar a represalias.`} No se usan sus datos para publicidad.`,
+    `Encargado y transferencias. El sistema Codiwork, operado por PRAGASSI CONSULTORIA EN RECURSOS HUMANOS Y CAPACITACION EMPRESARIAL S.C., trata los datos por cuenta de LA EMPRESA, con proveedores de alojamiento y mensajería que pueden operar fuera de México y no pueden usarlos para fines propios. Los datos podrán entregarse a la autoridad laboral o jurisdiccional en los casos que la ley permite. No se realizan otras transferencias que requieran su consentimiento.`,
+    `Cómo limitar el uso. Escriba a ${correo} indicando qué uso o divulgación desea limitar. No procede cuando el dato sea necesario para cumplir una obligación legal.`,
+    `Derechos ARCO. Usted o su representante pueden solicitar gratis el acceso, rectificación, cancelación u oposición en ${correo}, con: nombre y medio para recibir respuesta; documentos que acrediten su identidad o la representación; el derecho y los datos de que se trata, y lo que ayude a localizarlos. Para rectificar, agregue el cambio y su sustento. LA EMPRESA responderá en un máximo de 20 días y, si procede, lo hará efectivo dentro de los 15 días siguientes; cada plazo puede ampliarse una vez si se justifica. Solo podrían cobrarse costos de reproducción, copias o envío. Puede acudir a la Secretaría Anticorrupción y Buen Gobierno si considera que no se respetó su derecho.`,
+    `Conservación. Durante la relación laboral y un año después de su terminación, salvo que una disposición legal o un procedimiento en curso exija más tiempo; después se bloquean, en su caso, y se suprimen.`,
+    `Cambios. Se publicarán en este aviso, disponible en la tablet y en Mi checador, y los cambios importantes se comunicarán por WhatsApp o SMS.`,
   ].join('\n\n');
 
   const politica = [

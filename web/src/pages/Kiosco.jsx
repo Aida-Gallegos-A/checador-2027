@@ -1,6 +1,7 @@
 // Kiosco presencial: tipo de registro → PIN → "Hola, nombre" + cámara con cuenta regresiva → confirmación.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
+import { AvisoEmpresa } from './Privacidad.jsx';
 import { ErrorApi, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
 
 const INACTIVIDAD_MS = 20_000;
@@ -45,10 +46,10 @@ export default function Kiosco() {
 
   // Si alguien deja el kiosco a medias, vuelve al inicio.
   useEffect(() => {
-    if (paso !== 'pin') return;
+    if (paso !== 'pin' && !(paso === 'camara' && empleado && !empleado.foto)) return;
     const t = setTimeout(reiniciar, INACTIVIDAD_MS);
     return () => clearTimeout(t);
-  }, [paso, pin, reiniciar]);
+  }, [paso, pin, empleado, reiniciar]);
 
   useEffect(() => {
     if (paso !== 'listo' && paso !== 'revision_enviada') return;
@@ -60,7 +61,7 @@ export default function Kiosco() {
     setError(null);
     try {
       const r = await kiosco.identificar(valor);
-      setEmpleado(r.empleado);
+      setEmpleado({ ...r.empleado, foto: r.tomar_foto !== false });
       if (!r.permitidos.includes(tipo)) {
         setAviso(r.ultima
           ? `Tu último registro fue "${TIPOS[r.ultima.tipo]}" a las ${hora(r.ultima.hora)}. Se registrará y RH lo revisará.`
@@ -111,6 +112,8 @@ export default function Kiosco() {
               </button>
             ))}
           </div>
+          {info && <AvisoEmpresa empresa={`${info.empresa}${info.domicilio ? `, ${info.domicilio},` : ''}`} cargar={kiosco.aviso}
+            resumen="Al registrar se toma tu fotografía, sin reconocimiento facial, junto con tu nombre y hora, para llevar el control de tu jornada." />}
         </section>
       )}
 
@@ -135,7 +138,7 @@ export default function Kiosco() {
         <section className="kiosco-centro">
           <h1>Hola, {empleado.nombre}</h1>
           {aviso && <p className="kiosco-aviso">{aviso}</p>}
-          <Camara onFoto={registrar} />
+          {empleado.foto ? <Camara onFoto={registrar} /> : <button className="boton boton-grande" onClick={() => registrar(null)}>Soy yo, registrar sin foto</button>}
           <button className="boton-secundario" onClick={reiniciar}>No soy yo</button>
         </section>
       )}

@@ -3,9 +3,13 @@
 import { createHmac } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
+import { estadoCuenta } from '../lib/cuenta.js';
+import { fechaLocal, sumarDias } from '../lib/jornada.js';
+import { limitador } from '../lib/limitador.js';
+import { copiasEnDisco, eliminarEmpresa, respaldarEmpresa, restaurarEmpresa } from '../respaldos.js';
 import { hashToken, nuevoTokenKiosco } from '../lib/seguridad.js';
 import {
-  contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion,
+  contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion, verificarContrasena,
 } from '../lib/sesiones.js';
 
 export const PLANES = {
@@ -29,7 +33,8 @@ export function rutasPlataforma(db) {
 
   r.get('/empresas', async (_req, res) => {
     const { rows } = await db.query(
-      `SELECT e.id, e.nombre, e.rfc, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.creado_en,
+      `SELECT e.id, e.nombre, e.rfc, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,
+              (SELECT max(r.creado_en) FROM respaldos r WHERE r.empresa_id = e.id AND r.integro) AS ultimo_respaldo,
               (SELECT count(*)::int FROM empleados x WHERE x.empresa_id = e.id AND x.activo) AS empleados_activos,
               (SELECT count(*)::int FROM usuarios u WHERE u.empresa_id = e.id AND u.activo) AS usuarios,
               (SELECT count(*)::int FROM centros c WHERE c.empresa_id = e.id AND c.token_kiosco_hash IS NOT NULL) AS kioscos,
@@ -37,7 +42,7 @@ export function rutasPlataforma(db) {
               (SELECT max(u.ultimo_acceso) FROM usuarios u WHERE u.empresa_id = e.id) AS ultimo_acceso
          FROM empresas e ORDER BY e.activa DESC, e.nombre`,
     );
-    res.json(rows);
+    res.json(rows.map((e) => ({ ...e, cuenta: estadoCuenta(e) })));
   });
 
   r.get('/empresas/:id/usuarios', async (req, res) => {
@@ -132,6 +137,87 @@ export function rutasPlataforma(db) {
       return e;
     });
     res.json(despues);
+  });
+
+  // ---------- Pagos, cierre, eliminación y restauración ----------
+  const falla = (res, e) => { if (!e.status) throw e; res.status(e.status).json({ error: e.message }); };
+  const empresaDe = async (id) => (await db.query(`SELECT * FROM empresas WHERE id = $1`, [Number(id) || 0])).rows[0];
+  const anotar = (tx, req, id, datos) => agregarEvento(tx, { empresa_id: id, clase: 'nota', datos: { ...datos, registrado_por: req.usuario.correo } });
+
+  r.post('/empresas/:id/pagos', async (req, res) => {
+    const e = await empresaDe(req.params.id);
+    if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
+    const b = req.body ?? {};
+    const monto = b.monto === undefined || b.monto === null || b.monto === '' ? null : Number(b.monto);
+    if (!FECHA.test(String(b.pagado_hasta)) || Number.isNaN(Date.parse(b.pagado_hasta))) return res.status(400).json({ error: 'Indica hasta qué fecha queda pagado' });
+    if (monto !== null && !(monto >= 0 && monto < 1e9)) return res.status(400).json({ error: 'Monto inválido' });
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE empresas SET pagado_hasta = $2 WHERE id = $1`, [e.id, b.pagado_hasta]);
+      await tx.query(`INSERT INTO pagos (empresa_id, pagado_hasta, monto, referencia, registrado_por) VALUES ($1, $2, $3, $4, $5)`, [e.id, b.pagado_hasta, monto, limpio(b.referencia)?.slice(0, 120) ?? null, req.usuario.correo]);
+      await anotar(tx, req, e.id, { asunto: 'pago_registrado', pagado_hasta: b.pagado_hasta });
+    });
+    res.status(201).json({ cuenta: estadoCuenta(await empresaDe(e.id)) });
+  });
+
+  // Cierre: deja de registrar y el cliente tiene unos días para descargar sus datos. Se puede cancelar.
+  r.post('/empresas/:id/cierre', async (req, res) => {
+    const e = await empresaDe(req.params.id);
+    if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
+    const cancelar = req.body?.cancelar === true;
+    const dias = Number(req.body?.dias ?? 30);
+    let desde = null;
+    if (!cancelar) {
+      if (!Number.isInteger(dias) || dias < 0 || dias > 365) return res.status(400).json({ error: 'Los días deben ser de 0 a 365' });
+      const { rows: [{ n }] } = await db.query(`SELECT count(*)::int AS n FROM bitacora WHERE empresa_id = $1 AND clase = 'checada'`, [e.id]);
+      if (n > 0 && dias < 30) return res.status(400).json({ error: 'Esta empresa ya tiene registros: dale al menos 30 días para descargar sus datos' });
+      desde = sumarDias(fechaLocal(new Date(), 'America/Mexico_City'), dias);
+      await respaldarEmpresa(db, e.id, { tipo: 'cierre', por: req.usuario.correo });
+    }
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE empresas SET eliminar_desde = $2 WHERE id = $1`, [e.id, desde]);
+      await anotar(tx, req, e.id, { asunto: cancelar ? 'cierre_cancelado' : 'cierre_iniciado', eliminar_desde: desde });
+    });
+    res.json({ eliminar_desde: desde });
+  });
+
+  // Retención legal: un juicio o requerimiento en curso impide eliminar.
+  r.post('/empresas/:id/retencion', async (req, res) => {
+    const e = await empresaDe(req.params.id);
+    if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
+    const motivo = limpio(req.body?.motivo)?.slice(0, 300) ?? null;
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE empresas SET retencion_legal = $2 WHERE id = $1`, [e.id, motivo]);
+      await anotar(tx, req, e.id, { asunto: motivo ? 'retencion_legal' : 'retencion_legal_retirada', motivo });
+    });
+    res.json({ retencion_legal: motivo });
+  });
+
+  const intentos = limitador(5, 15 * 60 * 1000);
+  async function confirmarContrasena(req, res) {
+    if (!intentos(`c${req.usuario.id}`)) { res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' }); return false; }
+    const { rows: [u] } = await db.query(`SELECT contrasena_hash FROM usuarios WHERE id = $1`, [req.usuario.id]);
+    if (await verificarContrasena(String(req.body?.contrasena ?? ''), u.contrasena_hash)) return true;
+    res.status(403).json({ error: 'Tu contraseña no es correcta' });
+    return false;
+  }
+
+  r.post('/empresas/:id/eliminar', async (req, res) => {
+    const e = await empresaDe(req.params.id);
+    if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
+    if (String(req.body?.nombre ?? '').trim() !== e.nombre) return res.status(400).json({ error: 'Escribe el nombre de la empresa exactamente igual' });
+    if (!await confirmarContrasena(req, res)) return;
+    try { res.json(await eliminarEmpresa(db, e.id, { por: req.usuario.correo })); } catch (err) { falla(res, err); }
+  });
+
+  r.get('/bajas', async (_req, res) => {
+    res.json((await db.query(`SELECT id, empresa_id, nombre, rfc, eventos, empleados, ultimo_hash, eliminado_por, eliminado_en, jsonb_array_length(archivos_pendientes) AS archivos_pendientes FROM bajas_empresa ORDER BY id DESC`)).rows);
+  });
+
+  r.get('/copias', async (_req, res) => res.json(await copiasEnDisco(db)));
+
+  r.post('/copias/restaurar', async (req, res) => {
+    if (!await confirmarContrasena(req, res)) return;
+    try { res.status(201).json(await restaurarEmpresa(db, Number(req.body?.empresa_id) || 0, String(req.body?.archivo ?? ''), { por: req.usuario.correo })); } catch (err) { falla(res, err); }
   });
 
   // Recuperar el acceso de un cliente: si el correo ya es usuario de la empresa, se le da una contraseña temporal;

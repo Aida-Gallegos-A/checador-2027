@@ -37,7 +37,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       } else {
         await rh.editarEmpleado(d.id, {
           nombre: d.nombre, puesto: d.puesto, telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
-          hora_entrada: d.hora_entrada ?? '',
+          hora_entrada: d.hora_entrada ?? '', sin_evidencia: Boolean(d.sin_evidencia),
         });
         await listo(`Cambios de ${d.nombre} guardados.`);
       }
@@ -210,6 +210,12 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
         <input type="time" value={d.hora_entrada ?? ''} onChange={set('hora_entrada')} />
         <small className="tenue">Déjala vacía si no tiene horario fijo (turnos rotativos, campo): así no se le marcan retardos.</small>
       </label>
+      {!alta && (
+        <label className="casilla">
+          <input type="checkbox" checked={Boolean(d.sin_evidencia)} onChange={(e) => setForm({ ...form, datos: { ...d, sin_evidencia: e.target.checked } })} />
+          Retiró su consentimiento: registrar sin foto ni ubicación
+        </label>
+      )}
       {alta && (
         <label>PIN para el kiosco (opcional)
           <input value={d.pin} onChange={(e) => setForm({ ...form, datos: { ...d, pin: e.target.value.replace(/\D/g, '').slice(0, 4) } })}

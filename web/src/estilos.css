@@ -380,3 +380,17 @@ td { font-variant-numeric: tabular-nums; }
 .con-marca { display: flex; align-items: center; gap: 0.5rem 1rem; flex-wrap: wrap; }
 .con-marca > .marca + * { border-left: 1px solid rgb(255 255 255 / 0.25); padding-left: 1rem; }
 @media (max-width: 640px) { .con-marca > .marca + * { border-left: 0; padding-left: 0; flex-basis: 100%; } }
+
+/* ---------- Avisos de privacidad ---------- */
+.aviso-corto { font-size: 0.8rem; line-height: 1.45; color: var(--tenue); margin: 1rem 0 0; max-width: 62ch; }
+.aviso-corto .enlace { font-size: inherit; padding: 0; }
+.kiosco .aviso-corto { color: rgb(255 255 255 / 0.75); }
+.kiosco .aviso-corto .enlace { color: #9fdcc2; }
+.kiosco .modal { color: var(--texto); text-align: left; }
+.legal p { line-height: 1.6; max-width: 70ch; }
+.legal h2 { margin-top: 1.75rem; }
+
+/* ---------- Estado de cuenta ---------- */
+.aviso-cuenta { margin: 0; padding: 0.7rem 16px; background: var(--acento-suave); text-align: center; }
+.aviso-cuenta-alerta { background: var(--alerta-suave); color: var(--alerta); }
+.zona-peligro { border: 2px solid var(--critico); border-radius: var(--radio); padding: 1rem; }

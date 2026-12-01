@@ -12,6 +12,8 @@ import { enviarWhatsApp } from '../lib/notificador.js';
 import { generarCodigo, generarSal, hashCodigo, igualSeguro } from '../lib/seguridad.js';
 import { normalizarTelefono } from './rh.js';
 import { limitador } from '../lib/limitador.js';
+import { estadoCuenta } from '../lib/cuenta.js';
+import { avisoPrivacidad } from '../documentos/convenio.js';
 import { guardarFoto } from '../lib/almacen.js';
 import { evaluarUbicacion, horaDeEnvio, ID_CLIENTE, normalizarGps } from '../lib/campo.js';
 import {
@@ -106,7 +108,7 @@ export function rutasYo(db) {
     const token = req.get('x-dispositivo-token');
     if (!token) return res.status(401).json({ error: 'Activa Mi checador con tu celular' });
     const { rows: [d] } = await db.query(
-      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada
+      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada, e.sin_evidencia
          FROM dispositivos d JOIN empleados e ON e.id = d.empleado_id
         WHERE d.token_hash = $1 AND d.revocado_en IS NULL AND e.activo`,
       [hashToken(token)],
@@ -115,7 +117,7 @@ export function rutasYo(db) {
     await db.query(`UPDATE dispositivos SET ultimo_uso = now() WHERE id = $1`, [d.dispositivo_id]);
     req.trabajador = d;
     req.empresa = await obtenerEmpresa(db, d.empresa_id);
-    if (!req.empresa?.activa) return res.status(403).json({ error: 'La cuenta de tu empresa está suspendida. Avisa a Recursos Humanos.' });
+    if (!req.empresa || !estadoCuenta(req.empresa).registra) return res.status(403).json({ error: 'La cuenta de tu empresa no está activa. Avisa a Recursos Humanos.' });
     next();
   });
 
@@ -135,11 +137,12 @@ export function rutasYo(db) {
       avisos: avisosJornada(jornadaHoy, { ahora, enPausa: tipoUltimo === 'salida_comida', diariaMin: (JORNADA_DIARIA[t.tipo_jornada] ?? 8) * 60 }),
       campo: campo && {
         sitios: campo.sitios.map(({ id, nombre }) => ({ id, nombre })), asignados: campo.asignados,
-        convenio_firmado: await tieneConvenioFirmado(db, t.empresa_id, t.id),
+        convenio_firmado: !t.sin_evidencia && await tieneConvenioFirmado(db, t.empresa_id, t.id), sin_evidencia: t.sin_evidencia,
         visita: await visitaAbierta(db, t.empresa_id, t.id),
       },
       empleado: { id: t.id, nombre: t.nombre, numero: t.numero, modalidad: t.modalidad, tipo_jornada: t.tipo_jornada },
       empresa: req.empresa.nombre,
+      domicilio: req.empresa.domicilio,
       dispositivo: t.descripcion,
       puede_remoto: MODALIDADES_REMOTAS.includes(t.modalidad),
       hora_servidor: ahora,
@@ -200,10 +203,10 @@ export function rutasYo(db) {
     if (envio.error) { res.status(400).json({ error: envio.error }); return null; }
     const banderas = [...envio.banderas];
     const evidencia = { ip: req.ip, dispositivo: t.descripcion, dispositivo_id: t.dispositivo_id };
-    const consentido = await tieneConvenioFirmado(db, t.empresa_id, t.id);
+    const consentido = !t.sin_evidencia && await tieneConvenioFirmado(db, t.empresa_id, t.id);
     const gps = consentido ? normalizarGps(b.gps) : null;
     if (gps) evidencia.gps = gps;
-    if (!consentido) banderas.push('sin_convenio'); // se registra la hora, pero sin selfie ni ubicación
+    if (!consentido && !t.sin_evidencia) banderas.push('sin_convenio'); // se registra la hora, pero sin selfie ni ubicación
     const disp = new Date(b.hora_dispositivo ?? NaN);
     const dispValida = !Number.isNaN(+disp);
     if (b.sin_conexion !== true && dispValida && Math.abs(Date.now() - disp) > DESFASE_MAX_MS) banderas.push('hora_dispositivo_no_cuadra');
@@ -331,6 +334,8 @@ export function rutasYo(db) {
       retardo_min: tipo === 'entrada' ? minutosDeRetardo(evento.hora, fechaLocal(evento.hora, z), t.hora_entrada, req.empresa.tolerancia_retardo_min, z) : null,
     });
   });
+
+  r.get('/aviso', (req, res) => res.json({ texto: avisoPrivacidad(req.empresa, req.trabajador.modalidad) }));
 
   // ---------- Mis registros y revisiones ----------
   // Los últimos 7 días: lo que cuenta (con correcciones aplicadas) y las revisiones que el trabajador pidió.

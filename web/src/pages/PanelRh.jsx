@@ -6,10 +6,12 @@ import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
 import Campo from './Campo.jsx';
+import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
 import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
 
-const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos' };
+const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
+const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar' };
 
 export default function PanelRh() {
@@ -35,6 +37,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
   const [seccion, setSeccion] = useState('resumen');
   const [menu, setMenu] = useState(false);
   const [cambiando, setCambiando] = useState(false);
+  const [empresa, setEmpresa] = useState(null);
   const [semana, setSemana] = useState(null);
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
@@ -47,9 +50,13 @@ function Panel({ usuario, onSalir, onTerminada }) {
       .then((d) => { setDatos(d); setError(null); if (!semana) setSemana(d.semana.lunes); })
       .catch((e) => {
         if (e instanceof ErrorApi && (e.status === 401 || e.datos?.debe_cambiar)) { onTerminada(); return; }
+        if (e.datos?.limitado) { setSeccion((s) => (SECCIONES_LIMITADAS[s] ? s : 'datos')); setError(null); return; }
         setError(e.message);
       });
   }, [semana, version, onTerminada]);
+  useEffect(() => { rh.empresa().then(setEmpresa).catch(() => {}); }, [version]);
+  const limitado = empresa?.cuenta.panel === 'limitado';
+  const secciones = limitado ? SECCIONES_LIMITADAS : SECCIONES;
 
   return (
     <div className="panel">
@@ -58,7 +65,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
           <Marca />
           <div>
             <p className="sobretitulo">Panel de RH</p>
-            <strong>{datos?.empresa ?? '…'}</strong>
+            <strong>{datos?.empresa ?? empresa?.nombre ?? '…'}</strong>
           </div>
         </div>
         {semana && (
@@ -94,7 +101,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
       )}
 
       <nav className="panel-pestanas">
-        {Object.entries(SECCIONES).map(([k, v]) => (
+        {Object.entries(secciones).map(([k, v]) => (
           <button key={k} className={seccion === k ? 'activa' : ''} onClick={() => setSeccion(k)}>
             {v}
             {k === 'correcciones' && datos?.indicadores.correcciones_pendientes > 0 && (
@@ -104,6 +111,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
         ))}
       </nav>
 
+      <AvisoDePago cuenta={empresa?.cuenta} />
       {error && <p className="error">{error}</p>}
       {aviso && <div className="aviso" role="status">{aviso}<button onClick={() => setAviso(null)} aria-label="Cerrar">×</button></div>}
 
@@ -115,6 +123,8 @@ function Panel({ usuario, onSalir, onTerminada }) {
         {seccion === 'integridad' && semana && <Integridad semana={semana} />}
         {seccion === 'empresa' && <Empresa onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'campo' && <Campo onAviso={setAviso} />}
+        {seccion === 'datos' && <Datos usuario={usuario} onAviso={setAviso} />}
+        {seccion === 'expediente' && <Expediente />}
         {seccion === 'equipo' && <Equipo usuario={usuario} onAviso={setAviso} />}
       </main>
     </div>

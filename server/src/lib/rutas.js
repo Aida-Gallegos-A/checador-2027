@@ -12,3 +12,4 @@ export function rutaDatos(valor, defecto) {
 
 export const dirBase = () => rutaDatos(process.env.PGLITE_DIR, './data/pglite');
 export const dirAlmacen = () => rutaDatos(process.env.STORAGE_DIR, './storage');
+export const dirRespaldos = () => (process.env.RESPALDOS_DIR ? rutaDatos(process.env.RESPALDOS_DIR) : `${dirAlmacen()}-respaldos`);

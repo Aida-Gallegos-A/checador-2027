@@ -179,12 +179,63 @@ CREATE TABLE IF NOT EXISTS puntos_ronda (
 CREATE UNIQUE INDEX IF NOT EXISTS bitacora_id_cliente
   ON bitacora (empleado_id, (datos->>'id_cliente')) WHERE datos->>'id_cliente' IS NOT NULL;
 
+-- ---------- Pagos, cierre y respaldos ----------
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS pagado_hasta date;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS eliminar_desde date;     -- cierre en curso: desde cuándo se puede eliminar
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS retencion_legal text;    -- motivo; mientras exista, no se puede eliminar
+-- El trabajador retiró su consentimiento: se registra su hora, sin foto ni ubicación.
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS sin_evidencia boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS pagos (
+  id              serial PRIMARY KEY,
+  empresa_id      int NOT NULL REFERENCES empresas(id),
+  pagado_hasta    date NOT NULL,
+  monto           numeric(12,2),
+  referencia      text,
+  registrado_por  text NOT NULL,
+  creado_en       timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS respaldos (
+  id              serial PRIMARY KEY,
+  empresa_id      int NOT NULL REFERENCES empresas(id),
+  archivo         text NOT NULL,
+  sha256          text NOT NULL,
+  bytes           int NOT NULL,
+  eventos         int NOT NULL,
+  fotos           int NOT NULL,
+  fotos_faltantes int NOT NULL,
+  integro         boolean NOT NULL,
+  tipo            text NOT NULL,
+  creado_por      text NOT NULL,
+  creado_en       timestamptz NOT NULL DEFAULT now()
+);
+-- Constancia de empresas eliminadas, sin datos de trabajadores.
+CREATE TABLE IF NOT EXISTS bajas_empresa (
+  id                   serial PRIMARY KEY,
+  empresa_id           int NOT NULL UNIQUE,
+  nombre               text NOT NULL,
+  rfc                  text,
+  eventos              int NOT NULL,
+  empleados            int NOT NULL,
+  ultimo_hash          text,
+  eliminado_por        text NOT NULL,
+  eliminado_en         timestamptz NOT NULL DEFAULT now(),
+  archivos_pendientes  jsonb NOT NULL DEFAULT '[]'::jsonb
+);
+
 CREATE INDEX IF NOT EXISTS bitacora_empleado_hora ON bitacora (empresa_id, empleado_id, clase, hora);
 CREATE INDEX IF NOT EXISTS bitacora_empresa_id ON bitacora (empresa_id, id);
 
 -- Nadie (ni la propia aplicación) puede editar o borrar la bitácora.
 CREATE OR REPLACE FUNCTION bitacora_inmutable() RETURNS trigger AS $$
 BEGIN
+  -- Única excepción: eliminar por completo una empresa cuyo cierre ya venció y sin retención legal.
+  -- Nunca se puede editar, ni borrar eventos sueltos desde la aplicación.
+  IF TG_OP = 'DELETE' AND current_setting('codiwork.baja_empresa', true) = OLD.empresa_id::text
+     AND EXISTS (SELECT 1 FROM empresas e WHERE e.id = OLD.empresa_id AND e.retencion_legal IS NULL
+                   AND e.eliminar_desde <= (now() AT TIME ZONE 'America/Mexico_City')::date) THEN
+    RETURN OLD;
+  END IF;
   RAISE EXCEPTION 'La bitácora de evidencia no se puede modificar ni borrar (id %)', OLD.id;
 END;
 $$ LANGUAGE plpgsql;

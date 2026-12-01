@@ -159,7 +159,7 @@ export function rutasCampo(db) {
       return { ...p, pases: pases.length, ultimo: pases[0]?.hora ?? null };
     });
     const sinConvenio = [];
-    for (const e of (await empleadosActivos(db, req.empresa.id)).filter((x) => x.modalidad === 'campo')) {
+    for (const e of (await empleadosActivos(db, req.empresa.id)).filter((x) => x.modalidad === 'campo' && !x.sin_evidencia)) {
       if (!(await tieneConvenioFirmado(db, req.empresa.id, e.id))) sinConvenio.push({ id: e.id, nombre: e.nombre, telefono: Boolean(e.telefono) });
     }
     res.json({ fecha, registros, rondas, sin_convenio: sinConvenio });

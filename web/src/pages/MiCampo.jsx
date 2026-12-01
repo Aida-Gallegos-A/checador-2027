@@ -143,7 +143,7 @@ export default function MiCampo({ d, permitidos, cola, enviar, recargar }) {
       {mensaje && <div className="aviso" role="status">{mensaje}</div>}
       {error && <p className="error" role="alert">{error}</p>}
       {ocupado && <p className="nota-alerta" role="status">{ocupado}</p>}
-      {!conConvenio && <p className="nota-alerta">Aún no firmas el convenio de campo: se registra tu hora, pero no tu selfie ni tu ubicación. Pide a RH que te lo envíe.</p>}
+      {d.campo.sin_evidencia ? <p className="tenue">Se registra tu hora sin selfie ni ubicación.</p> : !conConvenio && <p className="nota-alerta">Aún no firmas el convenio de campo: se registra tu hora, pero no tu selfie ni tu ubicación. Pide a RH que te lo envíe.</p>}
 
       {punto && (
         <section className="tarjeta mi-estado mi-trabajando">

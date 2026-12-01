@@ -2,6 +2,7 @@
 // Se vincula una vez con su celular y un código por WhatsApp. Se guarda IP y dispositivo, nunca su ubicación.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
+import { AvisoEmpresa } from './Privacidad.jsx';
 import {
   ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
 } from '../api.js';
@@ -180,6 +181,7 @@ function Activar({ onListo }) {
           {avisoDemo && <p className="nota-alerta">{avisoDemo}</p>}
           {error && <p className="error">{error}</p>}
           <button className="boton" disabled={ocupado}>Enviarme un código por WhatsApp</button>
+          <p className="aviso-corto">Tu celular se usa para verificar que trabajas en una empresa que usa Codiwork y vincular este dispositivo. Tu empresa es responsable de tus datos de jornada; verás su aviso al entrar. Sobre Codiwork: <a href="#/privacidad" target="_blank" rel="noreferrer">aviso de privacidad</a>.</p>
         </form>
       ) : (
         <form className="formulario" onSubmit={intentar(async () => onListo((await yo.confirmar(telefono, codigo)).token))}>
@@ -353,6 +355,9 @@ function Checador({ onDesvincular }) {
       </section>
 
       <MisRegistros version={d.ultima?.hora} />
+
+      <AvisoEmpresa empresa={`${d.empresa}${d.domicilio ? `, ${d.domicilio},` : ''}`} cargar={yo.aviso}
+        resumen={d.campo ? 'Se usan tu nombre, hora, dispositivo e IP y, al iniciar, terminar o registrar visitas, tu selfie o ubicación, para llevar tu jornada.' : 'Se usan tu nombre, hora, dispositivo e IP para llevar tu jornada; nunca la ubicación de tu domicilio.'} />
 
       <footer className="mi-pie">
         <span className="tenue">{d.empleado.nombre} · {d.dispositivo}</span>

@@ -3,9 +3,11 @@ import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
 import { guardarFoto } from '../lib/almacen.js';
 import { hashToken, indicePin } from '../lib/seguridad.js';
+import { estadoCuenta } from '../lib/cuenta.js';
+import { avisoPrivacidad } from '../documentos/convenio.js';
 import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js';
 import {
-  instanteLocal, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
+  instanteLocal, obtenerEmpresa, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
 } from '../servicios.js';
 
 const DESFASE_MAX_MS = 5 * 60 * 1000;
@@ -21,13 +23,13 @@ export function rutasKiosco(db) {
     const token = req.get('x-kiosco-token');
     if (!token) return res.status(401).json({ error: 'Falta el token del kiosco' });
     const { rows: [centro] } = await db.query(
-      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa, e.zona_horaria, e.tolerancia_retardo_min
+      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa, e.pagado_hasta, e.prueba_hasta, e.eliminar_desde, e.zona_horaria, e.tolerancia_retardo_min, e.domicilio
          FROM centros c JOIN empresas e ON e.id = c.empresa_id
         WHERE c.token_kiosco_hash = $1`,
       [hashToken(token)],
     );
     if (!centro) return res.status(401).json({ error: 'Kiosco no reconocido' });
-    if (!centro.activa) return res.status(403).json({ error: 'La cuenta de esta empresa está suspendida' });
+    if (!estadoCuenta(centro).registra) return res.status(403).json({ error: 'La cuenta de esta empresa no está activa. Avisa a Recursos Humanos.' });
     req.centro = centro;
     next();
   });
@@ -42,7 +44,7 @@ export function rutasKiosco(db) {
     const pin = String(req.body?.pin ?? '');
     const { rows: [emp] } = /^\d{4,8}$/.test(pin)
       ? await db.query(
-        `SELECT id, nombre, modalidad, hora_entrada FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
+        `SELECT id, nombre, modalidad, hora_entrada, sin_evidencia FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
         [req.centro.empresa_id, indicePin(req.centro.empresa_id, pin)],
       )
       : { rows: [] };
@@ -55,8 +57,11 @@ export function rutasKiosco(db) {
   }
 
   r.get('/info', (req, res) => {
-    res.json({ centro: req.centro.nombre, empresa: req.centro.empresa, hora_servidor: new Date() });
+    res.json({ centro: req.centro.nombre, empresa: req.centro.empresa, domicilio: req.centro.domicilio, hora_servidor: new Date() });
   });
+
+  // Aviso de privacidad de la empresa para quien registra en la tablet.
+  r.get('/aviso', async (req, res) => res.json({ texto: avisoPrivacidad(await obtenerEmpresa(db, req.centro.empresa_id), 'presencial') }));
 
   // Paso 1: el PIN devuelve el nombre (para que el trabajador confirme "soy yo") y qué puede checar.
   r.post('/identificar', async (req, res) => {
@@ -65,6 +70,7 @@ export function rutasKiosco(db) {
     const ultima = await ultimaChecada(db, req.centro.empresa_id, emp.id);
     res.json({
       empleado: { id: emp.id, nombre: emp.nombre },
+      tomar_foto: !emp.sin_evidencia,
       ultima: ultima ? { tipo: ultima.datos.tipo, hora: ultima.hora } : null,
       permitidos: tiposPermitidos(ultima?.datos.tipo),
     });
@@ -77,9 +83,9 @@ export function rutasKiosco(db) {
     const emp = await buscarPorPin(req, res);
     if (!emp) return;
 
-    const evidencia = (await guardarFoto(foto)) ?? {};
+    const evidencia = (!emp.sin_evidencia && await guardarFoto(foto)) || {};
     const banderas = [];
-    if (!evidencia.foto_sha256) banderas.push('sin_foto');
+    if (!evidencia.foto_sha256 && !emp.sin_evidencia) banderas.push('sin_foto');
 
     const dispositivo = hora_dispositivo ? new Date(hora_dispositivo) : null;
     if (dispositivo && !Number.isNaN(+dispositivo) && Math.abs(Date.now() - dispositivo) > DESFASE_MAX_MS) {

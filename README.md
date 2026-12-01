@@ -85,6 +85,19 @@ cadena de evidencia.
 - **Panel de RH · Campo**: registros del día, mapa, selfie verificada contra su huella, sitios, asignaciones y QR.
 - El GPS y la hora del teléfono se pueden falsear: son evidencia de apoyo.
 
+## Pagos, respaldos y baja de empresas
+
+- **Estado de cuenta** (`lib/cuenta.js`): prueba, al corriente, atraso (15 días), panel limitado y cierre. Por falta de pago nunca
+  se detiene el registro de un cliente; se limita el panel, que conserva expediente y descarga de datos. Una prueba vencida sin
+  contratar deja de registrar tras la gracia.
+- **Respaldos** (`respaldos.js`): uno diario por empresa en `RESPALDOS_DIR` (por omisión `<STORAGE_DIR>-respaldos`), verificado al
+  guardarse. 14 diarios y 12 mensuales. Están en el MISMO servidor: hace falta además una copia externa. Los PIN y códigos dependen de
+  `APP_SECRET`: guárdalo aparte. El respaldo no incluye a los usuarios de la plataforma.
+- **Exportación**: ZIP por empresa, sin contraseñas, PIN ni tokens. Máximo 3.5 GB.
+- **Restaurar**: solo una empresa que ya no existe en la base; nunca sobrescribe.
+- **Eliminar**: cierre con plazo, sin retención legal, nombre exacto y contraseña. El candado de la bitácora solo permite borrar una
+  empresa completa en esas condiciones. No cubre copias que haga el proveedor de hosting ni los registros del servidor.
+
 ## Pruebas
 
 ```bash

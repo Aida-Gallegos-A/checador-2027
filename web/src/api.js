@@ -46,6 +46,13 @@ export const plataforma = {
   usuarios: (id) => pedir('GET', `/plataforma/empresas/${id}/usuarios`, { headers: rhHeaders() }),
   crear: (body) => pedir('POST', '/plataforma/empresas', { body, headers: rhHeaders() }),
   editar: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}`, { body, headers: rhHeaders() }),
+  pago: (id, body) => pedir('POST', `/plataforma/empresas/${id}/pagos`, { body, headers: rhHeaders() }),
+  cierre: (id, body) => pedir('POST', `/plataforma/empresas/${id}/cierre`, { body, headers: rhHeaders() }),
+  retencion: (id, motivo) => pedir('POST', `/plataforma/empresas/${id}/retencion`, { body: { motivo }, headers: rhHeaders() }),
+  eliminar: (id, body) => pedir('POST', `/plataforma/empresas/${id}/eliminar`, { body, headers: rhHeaders() }),
+  bajas: () => pedir('GET', '/plataforma/bajas', { headers: rhHeaders() }),
+  copias: () => pedir('GET', '/plataforma/copias', { headers: rhHeaders() }),
+  restaurar: (body) => pedir('POST', '/plataforma/copias/restaurar', { body, headers: rhHeaders() }),
   acceso: (id, body) => pedir('POST', `/plataforma/empresas/${id}/acceso`, { body, headers: rhHeaders() }),
 };
 
@@ -56,6 +63,7 @@ export const kiosco = {
   info: () => pedir('GET', '/kiosco/info', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   identificar: (pin) => pedir('POST', '/kiosco/identificar', { body: { pin }, headers: { 'x-kiosco-token': tokens.kiosco() } }),
   checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
+  aviso: () => pedir('GET', '/kiosco/aviso', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   correccion: (datos) => pedir('POST', '/kiosco/correccion', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
 };
 
@@ -63,6 +71,9 @@ export const kiosco = {
 export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar'];
 
 export const rh = {
+  respaldos: () => pedir('GET', '/rh/respaldos', { headers: rhHeaders() }),
+  respaldar: () => pedir('POST', '/rh/respaldos', { headers: rhHeaders() }),
+  exportacion: () => pedir('GET', '/rh/exportacion', { headers: rhHeaders() }),
   sitios: () => pedir('GET', '/rh/sitios', { headers: rhHeaders() }),
   altaSitio: (body) => pedir('POST', '/rh/sitios', { body, headers: rhHeaders() }),
   editarSitio: (id, body) => pedir('PATCH', `/rh/sitios/${id}`, { body, headers: rhHeaders() }),
@@ -124,6 +135,7 @@ export const yo = {
     const t = setTimeout(() => corte.abort(), 25_000);
     try { return await pedir('POST', `/yo/${ruta}`, { body, headers: yoHeaders(), signal: corte.signal }); } finally { clearTimeout(t); }
   },
+  aviso: () => pedir('GET', '/yo/aviso', { headers: yoHeaders() }),
   registros: () => pedir('GET', '/yo/registros', { headers: yoHeaders() }),
   correccion: (body) => pedir('POST', '/yo/correccion', { body, headers: yoHeaders() }),
 };

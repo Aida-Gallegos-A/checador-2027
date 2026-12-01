@@ -10,6 +10,7 @@ import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.
 import { VERSIONES_CAMPO_VIGENTES } from '../documentos/convenio.js';
 import { generarExpediente } from '../expediente.js';
 import { rutasCampo } from './campo.js';
+import { rutasDatos } from './datos.js';
 import {
   armarResumen, cupoEmpleados, empleadosActivos, estadoFirmas, listarCorrecciones,
   remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
@@ -33,6 +34,13 @@ export function rutasRh(db) {
     }
     next();
   });
+  // Panel limitado (pago vencido o cierre): solo consultar, sacar el expediente y descargar sus datos.
+  const PERMITIDO_LIMITADO = new Set(['GET /empresa', 'GET /empleados', 'GET /expediente.pdf', 'GET /cadena/verificar', 'GET /respaldos', 'POST /respaldos', 'GET /exportacion']);
+  r.use((req, res, next) => {
+    if (req.cuenta.panel === 'completo' || PERMITIDO_LIMITADO.has(`${req.method} ${req.path}`)) return next();
+    res.status(403).json({ error: req.cuenta.estado === 'cierre' ? 'La cuenta está en cierre: solo puedes descargar tus datos.' : 'Tu panel está limitado por falta de pago. Tu personal puede seguir registrando; escríbenos para reactivarlo.', limitado: true });
+  });
+  r.use(rutasDatos(db));
   r.use(rutasCampo(db));
   const soloAdmin = (req, res, next) => (req.usuario.rol === 'admin' ? next() : res.status(403).json({ error: 'Solo un administrador de la empresa puede hacer esto' }));
   const sinCupo = (_req, c, faltan = 1) => c.libres < faltan
@@ -106,7 +114,7 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, activo, pin_indice IS NOT NULL AS tiene_pin, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
 
   r.get('/empleados', async (req, res) => {
@@ -173,15 +181,16 @@ export function rutasRh(db) {
         tipo_jornada: b.tipo_jornada ?? antes.tipo_jornada,
         hora_entrada: b.hora_entrada !== undefined ? normalizarHora(b.hora_entrada) ?? null : antes.hora_entrada,
         activo: typeof b.activo === 'boolean' ? b.activo : antes.activo,
+        sin_evidencia: typeof b.sin_evidencia === 'boolean' ? b.sin_evidencia : antes.sin_evidencia,
       };
       const cambios = Object.fromEntries(
         Object.entries(nuevo).filter(([k, v]) => v !== antes[k]).map(([k, v]) => [k, { antes: antes[k], despues: v }]),
       );
       if (Object.keys(cambios).length === 0) return antes;
       const { rows: [despues] } = await tx.query(
-        `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9
+        `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9, sin_evidencia = $10
           WHERE id = $1 AND empresa_id = $2 RETURNING ${COLUMNAS_EMP}`,
-        [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada],
+        [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada, nuevo.sin_evidencia],
       );
       const asunto = cambios.activo ? (nuevo.activo ? 'reactivacion_empleado' : 'baja_empleado') : 'cambio_empleado';
       await agregarEvento(tx, {
@@ -310,7 +319,7 @@ export function rutasRh(db) {
   // ---------- Empresa ----------
   r.get('/empresa', async (req, res) => {
     const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min } = req.empresa;
-    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, cupo: await cupoEmpleados(db, req.empresa) });
+    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa) });
   });
 
   // ---------- Usuarios del panel (solo administradores) ----------

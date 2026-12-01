@@ -173,6 +173,19 @@ test('cambiar de modalidad: otra firma no cubre GPS; a distancia nunca se guarda
   assert.equal((await api('POST', '/rh/convenios/enviar', RH, { empleado_ids: [luz.id] })).body.enviados.length, 1, 'se le puede pedir firmar el de campo');
 });
 
+test('avisos de privacidad: los de su empresa y solo con dispositivo o kiosco válido', async () => {
+  await db.query(`UPDATE empresas SET nombre = 'Empresa A', domicilio = 'Calle 1', correo_privacidad = 'p@a.mx' WHERE id = 1`);
+  const a = await api('GET', '/yo/aviso', YO);
+  assert.match(a.body.texto, /Empresa A, con domicilio en Calle 1/);
+  assert.match(a.body.texto, /p@a\.mx/);
+  assert.equal((await api('GET', '/yo/aviso', J)).status, 401);
+  assert.equal((await api('GET', '/kiosco/aviso', J)).status, 401);
+  const k = await api('POST', '/rh/centros', RH, { nombre: 'Puerta' });
+  const kt = { 'x-kiosco-token': k.body.token };
+  assert.match((await api('GET', '/kiosco/aviso', kt)).body.texto, /Empresa A.*fotografía del rostro/s);
+  assert.equal((await api('GET', '/kiosco/info', kt)).body.domicilio, 'Calle 1');
+});
+
 test('la cadena sigue íntegra', async () => {
   const v = await verificarCadena(db, 1);
   assert.deepEqual(v.problemas, []);

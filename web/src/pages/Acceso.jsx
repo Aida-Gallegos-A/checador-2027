@@ -1,6 +1,7 @@
 // Inicio de sesión con correo y contraseña, y cambio de contraseña (obligatorio con la temporal).
 import { useCallback, useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
+import { AvisoCuenta } from './Privacidad.jsx';
 import { auth, tokens } from '../api.js';
 
 /** Estado de la sesión: undefined = revisando, null = sin sesión, objeto = usuario. */
@@ -48,6 +49,7 @@ export function Acceso({ titulo, onEntrar }) {
         {error && <p className="error">{error}</p>}
         <button className="boton" disabled={ocupado}>{ocupado ? 'Entrando…' : 'Entrar'}</button>
         <p className="tenue">¿Olvidaste tu contraseña? Pídele a un administrador de tu empresa que te dé una temporal.</p>
+        <AvisoCuenta />
       </form>
     </main>
   );

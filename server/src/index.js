@@ -1,5 +1,6 @@
 import { crearDb } from './db.js';
 import { crearApp } from './app.js';
+import { tareasDiarias } from './respaldos.js';
 import { asegurarUsuarioPlataforma, avisarAltaPendiente } from './routes/plataforma.js';
 
 const db = await crearDb();
@@ -20,6 +21,11 @@ const servidor = crearApp(db).listen(puerto, () => {
   console.log(`Codiwork · API en http://localhost:${puerto}`);
   console.log(process.env.DATABASE_URL ? 'Base de datos: PostgreSQL' : 'Base de datos: PGlite');
 });
+
+// Respaldos: al arrancar y cada hora se copia a quien no tenga respaldo en las últimas 24 h.
+const revisar = () => tareasDiarias(db).catch((e) => console.error('Respaldos:', e));
+setTimeout(revisar, 15_000).unref();
+setInterval(revisar, 60 * 60 * 1000).unref();
 
 // Cierre ordenado: termina las peticiones en curso y cierra la base (evita bloqueos al reiniciar).
 let cerrando = false;

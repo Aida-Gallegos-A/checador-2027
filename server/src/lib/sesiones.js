@@ -2,6 +2,7 @@
 import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { sha256 } from './cadena.js';
+import { estadoCuenta } from './cuenta.js';
 
 const scryptAsync = promisify(scrypt);
 const N = 16384;
@@ -89,8 +90,10 @@ export function requiereSesion(db, roles) {
     if (!roles.includes(u.rol)) return res.status(403).json({ error: 'Tu usuario no tiene acceso a esta sección' });
     if (u.empresa_id) {
       const { rows: [empresa] } = await db.query(`SELECT * FROM empresas WHERE id = $1`, [u.empresa_id]);
-      if (!empresa?.activa) return res.status(403).json({ error: 'La cuenta de tu empresa está suspendida. Escríbenos para reactivarla.' });
+      const cuenta = empresa && estadoCuenta(empresa);
+      if (!cuenta || cuenta.panel === 'no') return res.status(403).json({ error: 'La cuenta de tu empresa está suspendida. Escríbenos para reactivarla.' });
       req.empresa = empresa;
+      req.cuenta = cuenta;
     }
     req.usuario = u;
     next();

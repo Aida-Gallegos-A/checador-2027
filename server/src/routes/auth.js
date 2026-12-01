@@ -1,5 +1,6 @@
 // Inicio de sesión con correo y contraseña (RH, administradores de cada empresa y la plataforma).
 import { Router } from 'express';
+import { estadoCuenta } from '../lib/cuenta.js';
 import { limitador } from '../lib/limitador.js';
 import { igualSeguro } from '../lib/seguridad.js';
 import {
@@ -23,17 +24,18 @@ export function rutasAuth(db) {
 
     const { rows: [u] } = await db.query(
       `SELECT u.id, u.nombre, u.correo, u.rol, u.activo, u.debe_cambiar, u.contrasena_hash, u.empresa_id,
-              e.nombre AS empresa, e.activa AS empresa_activa
+              e.nombre AS empresa
          FROM usuarios u LEFT JOIN empresas e ON e.id = u.empresa_id
         WHERE u.correo = $1`,
       [correo],
     );
     const ok = u ? await verificarContrasena(contrasena, u.contrasena_hash) : await compararFantasma(contrasena);
     if (!ok || !u.activo) return res.status(401).json({ error: ERROR_ACCESO });
-    if (u.empresa_id && !u.empresa_activa) return res.status(403).json({ error: 'La cuenta de tu empresa está suspendida. Escríbenos para reactivarla.' });
+    const { rows: [empresa] } = u.empresa_id ? await db.query(`SELECT * FROM empresas WHERE id = $1`, [u.empresa_id]) : { rows: [] };
+    if (u.empresa_id && estadoCuenta(empresa).panel === 'no') return res.status(403).json({ error: 'La cuenta de tu empresa está suspendida. Escríbenos para reactivarla.' });
 
     const token = await abrirSesion(db, u.id, req.ip);
-    res.json({ token, usuario: publico(u) });
+    res.json({ token, usuario: publico(u), cuenta: empresa ? estadoCuenta(empresa) : null });
   });
 
   // ---------- Alta inicial de la plataforma (una sola vez, con el código del registro del servidor) ----------
@@ -64,7 +66,7 @@ export function rutasAuth(db) {
 
   r.use(requiereSesion(db, ['plataforma', 'admin', 'rh']));
 
-  r.get('/yo', (req, res) => res.json({ usuario: publico({ ...req.usuario, empresa: req.empresa?.nombre }) }));
+  r.get('/yo', (req, res) => res.json({ usuario: publico({ ...req.usuario, empresa: req.empresa?.nombre }), cuenta: req.cuenta ?? null }));
 
   r.post('/salir', async (req, res) => {
     await cerrarSesion(db, tokenDe(req));
