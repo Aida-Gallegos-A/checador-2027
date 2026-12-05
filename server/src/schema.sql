@@ -224,6 +224,36 @@ CREATE TABLE IF NOT EXISTS copia_externa (
   archivos         int,
   errores          int
 );
+-- WhatsApp: una sola línea de Codiwork. El token y el secreto de la app se guardan cifrados (llave derivada de APP_SECRET).
+CREATE TABLE IF NOT EXISTS config_whatsapp (
+  id                    int PRIMARY KEY CHECK (id = 1),
+  phone_number_id       text NOT NULL,
+  waba_id               text,
+  version_api           text NOT NULL,
+  token_cifrado         jsonb NOT NULL,
+  secreto_app_cifrado   jsonb,
+  verificacion          text NOT NULL,
+  activo                boolean NOT NULL DEFAULT false,
+  respuestas_recibidas  int NOT NULL DEFAULT 0,
+  actualizado_por       text NOT NULL,
+  actualizado_en        timestamptz NOT NULL DEFAULT now()
+);
+-- Constancia de cada mensaje: a quién (últimos 4 dígitos), qué plantilla, y si Meta lo entregó.
+CREATE TABLE IF NOT EXISTS mensajes (
+  id              serial PRIMARY KEY,
+  empresa_id      int REFERENCES empresas(id),
+  empleado_id     int,
+  telefono        text,
+  plantilla       text NOT NULL,
+  referencia      int,
+  estado          text NOT NULL,
+  wamid           text UNIQUE,
+  error           text,
+  creado_en       timestamptz NOT NULL DEFAULT now(),
+  actualizado_en  timestamptz
+);
+CREATE INDEX IF NOT EXISTS mensajes_referencia ON mensajes (empresa_id, referencia);
+
 -- Constancia de empresas eliminadas, sin datos de trabajadores.
 CREATE TABLE IF NOT EXISTS bajas_empresa (
   id                   serial PRIMARY KEY,

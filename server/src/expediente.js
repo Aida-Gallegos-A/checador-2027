@@ -9,7 +9,7 @@ import PDFDocument from 'pdfkit';
 import { dirAlmacen } from './lib/rutas.js';
 import { agregarEvento, verificarCadena } from './lib/cadena.js';
 import { inicioDelDiaLocal, LUGARES_REMOTOS, lugarDe, lunesDe, sumarDias, UMBRAL_NOM037 } from './lib/jornada.js';
-import { estadoFirmas, listarCorrecciones, semanasDeEmpleados } from './servicios.js';
+import { estadoFirmas, firmasConCambios, listarCorrecciones, semanasDeEmpleados } from './servicios.js';
 
 const C = { marca: '#123D33', acento: '#15805C', texto: '#18211E', tenue: '#5D6964', borde: '#DFE5E1', fondo: '#F3F6F4', critico: '#B42318', alerta: '#B45309' };
 const MARGEN = 50;
@@ -69,7 +69,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   const semanas = [];
   for (let l = lunesDe(desde); l <= hasta; l = sumarDias(l, 7)) {
     const [s] = await semanasDeEmpleados(db, empresa, [emp], l);
-    const firma = (await estadoFirmas(db, empresa.id, l)).get(emp.id) ?? null;
+    const firma = firmasConCambios(await estadoFirmas(db, empresa.id, l), [s], empresa.zona_horaria).get(emp.id) ?? null;
     semanas.push({ ...s, firma });
   }
   const totales = semanas.reduce((t, s) => ({
@@ -257,7 +257,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   titulo(2, 'Resumen semanal y confirmación del trabajador');
   parrafo(`Topes aplicados: jornada máxima semanal y horas extra por semana según el año (reforma LFT). Ordinario diario: ${emp.tipo_jornada === 'nocturna' ? '7' : emp.tipo_jornada === 'mixta' ? '7.5' : '8'} h.`);
   doc.moveDown(0.4);
-  const ESTADO_F = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada' };
+  const ESTADO_F = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', firmada_con_cambios: 'Firmada; después hubo cambios', desactualizada: 'Pendiente; después hubo cambios' };
   tabla(
     [{ t: 'Semana', w: 0.2 }, { t: 'Días', w: 0.07 }, { t: 'Total', w: 0.09 }, { t: 'Ordin.', w: 0.09 }, { t: 'Dobles', w: 0.09 }, { t: 'Triples', w: 0.09 }, { t: 'Tope', w: 0.08 }, { t: 'Confirmación del trabajador', w: 0.29 }],
     semanas.map((s) => ({

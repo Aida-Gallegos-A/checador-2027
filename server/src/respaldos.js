@@ -251,6 +251,7 @@ export async function eliminarEmpresa(db, empresaId, { por }) {
     );
     await tx.query(`SELECT set_config('codiwork.baja_empresa', $1, true)`, [String(empresaId)]);
     await tx.query(`DELETE FROM respaldos WHERE empresa_id = $1`, [empresaId]);
+    await tx.query(`DELETE FROM mensajes WHERE empresa_id = $1`, [empresaId]);
     await tx.query(`DELETE FROM sesiones WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = $1)`, [empresaId]);
     await tx.query(`DELETE FROM activaciones WHERE empleado_id IN (SELECT id FROM empleados WHERE empresa_id = $1)`, [empresaId]);
     for (const [t, filtro] of Object.entries(TABLAS).reverse()) await tx.query(`DELETE FROM ${t} t WHERE ${filtro}`, [empresaId]);

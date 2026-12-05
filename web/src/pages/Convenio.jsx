@@ -1,10 +1,10 @@
 // Página que abre el trabajador desde WhatsApp: escribe su código, lee los tres documentos y firma.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { convenios } from '../api.js';
 
 export default function Convenio({ convenioId }) {
-  const [codigo, setCodigo] = useState('');
+  const [codigo, setCodigo] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('c') ?? '');
   const [datos, setDatos] = useState(null);
   const [abierto, setAbierto] = useState(0);
   const [leidos, setLeidos] = useState(new Set([0]));
@@ -23,6 +23,12 @@ export default function Convenio({ convenioId }) {
   };
 
   const abrir = (i) => { setAbierto(abierto === i ? -1 : i); setLeidos(new Set([...leidos, i])); };
+
+  useEffect(() => {
+    if (!codigo) return;
+    history.replaceState(null, '', `${location.pathname}#/convenio/${convenioId}`);
+    intentar(async () => setDatos(await convenios.ver(convenioId, codigo)))();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (hecho) {
     return (

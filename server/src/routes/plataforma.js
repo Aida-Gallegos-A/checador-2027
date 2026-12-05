@@ -7,6 +7,9 @@ import { estadoCuenta } from '../lib/cuenta.js';
 import { fechaLocal, sumarDias } from '../lib/jornada.js';
 import { limitador } from '../lib/limitador.js';
 import { crearLlaves, FRASE_MIN } from '../lib/sobre.js';
+import { cifrar as cifrarWa, configuracion as configWhatsapp, notificar, PLANTILLAS, urlBoton, VERSION_API } from '../lib/whatsapp.js';
+import { urlApp } from '../lib/url.js';
+import { normalizarTelefono } from './rh.js';
 import { llaveActual } from './externa.js';
 import { copiasEnDisco, eliminarEmpresa, respaldarEmpresa, restaurarEmpresa } from '../respaldos.js';
 import { hashToken, nuevoTokenKiosco } from '../lib/seguridad.js';
@@ -237,6 +240,55 @@ export function rutasPlataforma(db) {
       );
     });
     res.status(201).json({ token });
+  });
+
+  // ---------- WhatsApp ----------
+  const vistaWhatsapp = (c) => c && {
+    phone_number_id: c.phone_number_id, waba_id: c.waba_id, version_api: c.version_api, activo: c.activo, verificacion: c.verificacion,
+    con_secreto: Boolean(c.secreto_app_cifrado), respuestas_recibidas: c.respuestas_recibidas, actualizado_en: c.actualizado_en,
+  };
+  r.get('/whatsapp', async (_req, res) => {
+    const { rows } = await db.query(`SELECT estado, count(*)::int AS n FROM mensajes WHERE creado_en > now() - interval '7 days' GROUP BY estado ORDER BY estado`);
+    res.json({
+      config: vistaWhatsapp(await configWhatsapp(db)), version_api: VERSION_API, plantillas: PLANTILLAS,
+      webhook_url: `${urlApp()}/api/whatsapp/webhook`, url_botones: urlBoton(), ultimos_7_dias: rows,
+    });
+  });
+
+  r.put('/whatsapp', async (req, res) => {
+    const b = req.body ?? {};
+    const actual = await configWhatsapp(db);
+    if (!/^\d{5,30}$/.test(String(b.phone_number_id ?? ''))) return res.status(400).json({ error: 'Identificador del número inválido' });
+    if (b.waba_id && !/^\d{5,30}$/.test(String(b.waba_id))) return res.status(400).json({ error: 'Identificador de la cuenta inválido' });
+    if (!/^v\d{1,3}\.\d$/.test(String(b.version_api ?? ''))) return res.status(400).json({ error: 'Versión de la API inválida (ejemplo: v23.0)' });
+    const token = String(b.token ?? '').trim();
+    const secreto = String(b.secreto_app ?? '').trim();
+    if (!actual && !token) return res.status(400).json({ error: 'Falta el token de acceso' });
+    if (token && !/^[A-Za-z0-9_-]{20,1000}$/.test(token)) return res.status(400).json({ error: 'El token no tiene el formato esperado' });
+    if (secreto && !/^[0-9a-f]{32}$/i.test(secreto)) return res.status(400).json({ error: 'El secreto de la app debe tener 32 caracteres (0-9, a-f)' });
+    if (!await confirmarContrasena(req, res)) return;
+    await db.query(
+      `INSERT INTO config_whatsapp (id, phone_number_id, waba_id, version_api, token_cifrado, secreto_app_cifrado, verificacion, activo, actualizado_por, actualizado_en)
+       VALUES (1, $1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, now())
+       ON CONFLICT (id) DO UPDATE SET phone_number_id = $1, waba_id = $2, version_api = $3, token_cifrado = $4::jsonb,
+         secreto_app_cifrado = $5::jsonb, activo = $7, actualizado_por = $8, actualizado_en = now()`,
+      [b.phone_number_id, b.waba_id || null, b.version_api, JSON.stringify(token ? cifrarWa(token) : actual.token_cifrado),
+        secreto ? JSON.stringify(cifrarWa(secreto)) : actual?.secreto_app_cifrado ? JSON.stringify(actual.secreto_app_cifrado) : null,
+        actual?.verificacion ?? nuevoTokenKiosco(), b.activo === true, req.usuario.correo],
+    );
+    res.json(vistaWhatsapp(await configWhatsapp(db)));
+  });
+
+  // Prueba con la plantilla "hello_world" que Meta da a toda cuenta nueva (en inglés, sin variables).
+  r.post('/whatsapp/prueba', async (req, res) => {
+    const c = await configWhatsapp(db);
+    if (!c) return res.status(400).json({ error: 'Primero guarda la configuración' });
+    const telefono = normalizarTelefono(req.body?.telefono);
+    if (!telefono) return res.status(400).json({ error: 'Teléfono inválido' });
+    if (!c.activo) await db.query(`UPDATE config_whatsapp SET activo = true WHERE id = 1`);
+    try {
+      res.json(await notificar(db, { telefono, plantilla: 'hello_world', idioma: 'en_US', consola: 'prueba' }));
+    } finally { if (!c.activo) await db.query(`UPDATE config_whatsapp SET activo = false WHERE id = 1`); }
   });
 
   r.get('/copias', async (_req, res) => res.json(await copiasEnDisco(db)));

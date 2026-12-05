@@ -394,3 +394,16 @@ td { font-variant-numeric: tabular-nums; }
 .aviso-cuenta { margin: 0; padding: 0.7rem 16px; background: var(--acento-suave); text-align: center; }
 .aviso-cuenta-alerta { background: var(--alerta-suave); color: var(--alerta); }
 .zona-peligro { border: 2px solid var(--critico); border-radius: var(--radio); padding: 1rem; }
+
+/* ---------- Firma semanal y WhatsApp ---------- */
+.tabla-firma td small { display: block; margin-top: 0.15rem; }
+.tabla-firma td:first-child, .tabla-firma td:last-child { white-space: nowrap; }
+.plantillas { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+.plantillas li { display: grid; grid-template-columns: minmax(10rem, 14rem) 1fr auto; gap: 0.75rem; align-items: start; padding: 0.6rem 0; border-bottom: 1px solid var(--borde); }
+.plantillas code { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .plantillas li { grid-template-columns: 1fr; } }
+.casilla-grande { font-weight: 600; color: var(--texto); margin: 1rem 0 0; }
+.datos-meta { display: grid; gap: 0.5rem; }
+.datos-meta dt { font-size: 0.8rem; color: var(--tenue); }
+.datos-meta dd { margin: 0; overflow-wrap: anywhere; }
+details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }

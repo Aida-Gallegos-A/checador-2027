@@ -177,7 +177,7 @@ export async function sembrarDemo(db) {
   const empresaRow = await obtenerEmpresa(db, E);
   const semanas = await semanasDeEmpleados(db, empresaRow, await empleadosActivos(db, E), lunesPasado);
   async function enviarResumen(pin) {
-    const resumen = armarResumen(semanas.find((s) => s.empleado.id === emp[pin]));
+    const resumen = armarResumen(semanas.find((s) => s.empleado.id === emp[pin]), ZONA);
     const sal = generarSal();
     return db.transaction((tx) => agregarEvento(tx, {
       empresa_id: E, empleado_id: emp[pin], clase: 'resumen_enviado',

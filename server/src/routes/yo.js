@@ -8,7 +8,7 @@ import { agregarEvento, sha256 } from '../lib/cadena.js';
 import {
   avisosJornada, fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, lunesDe, minutosDeRetardo, normalizarHora, sumarDias,
 } from '../lib/jornada.js';
-import { enviarWhatsApp } from '../lib/notificador.js';
+import { notificar } from '../lib/whatsapp.js';
 import { generarCodigo, generarSal, hashCodigo, igualSeguro } from '../lib/seguridad.js';
 import { normalizarTelefono } from './rh.js';
 import { limitador } from '../lib/limitador.js';
@@ -46,7 +46,7 @@ export function rutasYo(db) {
 
     const respuesta = { ok: true, mensaje: 'Si tu número está registrado, te llegará un código por WhatsApp.' };
     const { rows: [emp] } = await db.query(
-      `SELECT e.id, e.nombre, e.telefono FROM empleados e JOIN empresas em ON em.id = e.empresa_id AND em.activa
+      `SELECT e.id, e.empresa_id, e.nombre, e.telefono FROM empleados e JOIN empresas em ON em.id = e.empresa_id AND em.activa
         WHERE e.telefono = $1 AND e.activo ORDER BY e.id DESC LIMIT 1`, [telefono],
     );
     if (!emp) {
@@ -63,7 +63,10 @@ export function rutasYo(db) {
       `INSERT INTO activaciones (empleado_id, codigo_sal, codigo_hash, expira) VALUES ($1, $2, $3, $4)`,
       [emp.id, sal, hashCodigo(sal, codigo), new Date(Date.now() + VIDA_CODIGO_MS)],
     );
-    await enviarWhatsApp(emp.telefono, `Codiwork: tu código para activar Mi checador es ${codigo}. Vence en 10 minutos. Si no lo pediste, ignora este mensaje.`);
+    await notificar(db, {
+      empresaId: emp.empresa_id, empleadoId: emp.id, telefono: emp.telefono, plantilla: 'codiwork_codigo', variables: [codigo],
+      consola: `Codiwork: tu código para activar Mi checador es ${codigo}. Vence en 10 minutos.`,
+    });
     res.json(process.env.MODO_DEMO === 'true' ? { ...respuesta, codigo_demo: codigo } : respuesta);
   });
 

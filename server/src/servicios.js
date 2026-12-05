@@ -3,7 +3,7 @@ import {
   alertasSemana, calcularJornadas, calcularSemana, checadasEfectivas,
   fechaLocal, inicioDelDiaLocal, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
-import { agregarEvento } from './lib/cadena.js';
+import { agregarEvento, jsonCanonico, sha256 } from './lib/cadena.js';
 import { VERSIONES_CAMPO_VIGENTES } from './documentos/convenio.js';
 
 export const TIPOS_CHECADA = ['entrada', 'salida_comida', 'regreso_comida', 'salida'];
@@ -75,7 +75,8 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     const banderas = propios
       .filter((e) => fechaLocal(e.hora, empresa.zona_horaria) >= lunes && fechaLocal(e.hora, empresa.zona_horaria) <= domingo)
       .flatMap((e) => (e.datos.banderas ?? []).map((b) => ({ bandera: b, evento: e.id, hora: e.hora })));
-    return { empleado: emp, lunes, domingo, jornadas, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas };
+    const corregidas = propios.filter((e) => e.clase === 'correccion_aprobada').map((e) => e.id);
+    return { empleado: emp, lunes, domingo, jornadas, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas };
   });
 }
 
@@ -270,8 +271,8 @@ export async function listarCorrecciones(db, empresaId, estado) {
 
 // ---------- Firmas semanales ----------
 
-/** Lo que el trabajador firma: un resumen corto y estable de su semana. */
-export function armarResumen(s) {
+/** Versión 1 (sin detalle por día): solo para comparar envíos anteriores. */
+function resumenV1(s) {
   return {
     semana: s.lunes,
     domingo: s.domingo,
@@ -284,6 +285,47 @@ export function armarResumen(s) {
     tope_semanal: s.semana.regla.topeSemanal,
   };
 }
+
+const horaLocal = (d, zona) => (d ? new Date(d).toLocaleTimeString('en-GB', { timeZone: zona, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : null);
+
+/** Lo que el trabajador firma: totales y el detalle de cada día. Si un registro cambia, cambia su huella. */
+export function armarResumen(s, zona) {
+  const corregidas = new Set(s.corregidas ?? []);
+  return {
+    version: 2,
+    ...resumenV1(s),
+    detalle: s.jornadas.map((j) => ({
+      fecha: j.fecha, entrada: horaLocal(j.entrada, zona), salida: horaLocal(j.salida, zona),
+      comida_min: j.minutosComida, trabajado_min: j.minutosTrabajados, retardo_min: j.retardo_min ?? null,
+      incompleta: j.incompleta, corregida: j.checadas.some((id) => corregidas.has(id)),
+    })),
+  };
+}
+export const huellaResumen = (r) => sha256(jsonCanonico(r));
+const resumenComo = (s, zona, guardado) => (guardado?.version === 2 ? armarResumen(s, zona) : resumenV1(s));
+
+/**
+ * Marca las firmas cuya semana cambió después de enviarse (una corrección, un registro sin conexión que llegó tarde…).
+ * La firma anterior se conserva; el estado avisa que hace falta una nueva.
+ */
+export function firmasConCambios(firmas, semanas, zona) {
+  for (const s of semanas) {
+    const f = firmas.get(s.empleado.id);
+    if (!f || huellaResumen(resumenComo(s, zona, f.resumen)) === f.hash_resumen) continue;
+    f.cambio = true;
+    if (f.estado === 'firmada') f.estado = 'firmada_con_cambios';
+    else if (f.estado === 'pendiente') f.estado = 'desactualizada';
+  }
+  return firmas;
+}
+
+/** Firmas de la semana, con los cambios ya detectados. */
+export async function firmasDeSemana(db, empresa, empleados, lunes) {
+  return firmasConCambios(await estadoFirmas(db, empresa.id, lunes), await semanasDeEmpleados(db, empresa, empleados, lunes), empresa.zona_horaria);
+}
+
+/** Una semana se envía a firmar cuando ya terminó. */
+export const semanaTerminada = (empresa, lunes) => sumarDias(lunes, 6) < fechaLocal(new Date(), empresa.zona_horaria);
 
 /** Estado de firma de la semana por empleado (se toma el último resumen enviado). */
 export async function estadoFirmas(db, empresaId, lunes) {
@@ -314,6 +356,7 @@ export async function estadoFirmas(db, empresaId, lunes) {
       resumen_id: r.id,
       enviado_en: r.hora_servidor,
       resumen: r.datos.resumen,
+      hash_resumen: r.datos.hash_resumen,
       estado: firma ? 'firmada' : objecion ? 'objetada' : 'pendiente',
       recordatorios: propias.filter((x) => x.clase === 'recordatorio').length,
       respondido_en: (firma ?? objecion)?.hora_servidor ?? null,

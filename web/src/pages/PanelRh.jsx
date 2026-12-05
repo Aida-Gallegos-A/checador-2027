@@ -12,7 +12,8 @@ import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALI
 
 const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
-const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar' };
+const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar', firmada_con_cambios: 'Firmada · hubo cambios', desactualizada: 'Pendiente · hubo cambios' };
+const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'WhatsApp sin conectar' };
 
 export default function PanelRh() {
   const sesion = useSesion();
@@ -433,7 +434,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
     if (conCodigo.length === 0) return;
     onAviso(
       <span>Modo demo, códigos enviados: {conCodigo.map((x, i) => (
-        <span key={i}>{i > 0 && ' · '}{x.empleado ?? 'trabajador'} <a href={`#/firma/${x.resumen_id}`} target="_blank" rel="noreferrer">{x.codigo_demo}</a></span>
+        <span key={i}>{i > 0 && ' · '}{x.empleado ?? 'trabajador'} <a href={`#/firma/${x.resumen_id}?c=${x.codigo_demo}`} target="_blank" rel="noreferrer">{x.codigo_demo}</a></span>
       ))}</span>,
     );
   };
@@ -458,9 +459,11 @@ function Firmas({ semana, version, onCambio, onAviso }) {
   if (!d) return <p>{error ?? 'Cargando…'}</p>;
   return (
     <>
-      <div className="acciones">
-        <button className="boton" onClick={() => enviar()}>Enviar resúmenes por WhatsApp</button>
-      </div>
+      {d.terminada ? (
+        <div className="acciones">
+          <button className="boton" onClick={() => enviar()}>Enviar resúmenes por WhatsApp</button>
+        </div>
+      ) : <p className="nota-alerta">Esta semana aún no termina. Los resúmenes se envían a partir del lunes siguiente, con la semana completa.</p>}
       {error && <p className="error">{error}</p>}
       <div className="tabla-scroll">
         <table>
@@ -474,12 +477,15 @@ function Firmas({ semana, version, onCambio, onAviso }) {
                   <Estado estado={f.estado} />
                   {f.objecion && <p className="objecion">“{f.objecion}”</p>}
                   {f.respondido_en && <small className="tenue"> {fechaHora(f.respondido_en)}</small>}
+                  {f.cambio && <p className="tenue">Sus registros cambiaron después del envío; la respuesta anterior se conserva. Envíale el actualizado.</p>}
+                  {f.mensaje && <><br /><small className={f.mensaje.estado === 'fallido' ? 'texto-critico' : 'tenue'} title={f.mensaje.error ?? ''}>WhatsApp: {MENSAJE[f.mensaje.estado] ?? f.mensaje.estado}</small></>}
                 </td>
                 <td>{f.recordatorios ?? 0}</td>
                 <td>
                   {f.estado === 'pendiente' && <button className="enlace" onClick={() => recordar(f)}>Recordar</button>}
                   {f.estado === 'objetada' && <button className="enlace" onClick={() => enviar(f.empleado.id)}>Reenviar corregido</button>}
-                  {f.estado === 'sin_enviar' && <button className="enlace" onClick={() => enviar(f.empleado.id)}>Enviar</button>}
+                  {d.terminada && f.estado === 'sin_enviar' && <button className="enlace" onClick={() => enviar(f.empleado.id)}>Enviar</button>}
+                  {f.cambio && <button className="enlace" onClick={() => enviar(f.empleado.id)}>Enviar actualizado</button>}
                 </td>
               </tr>
             ))}

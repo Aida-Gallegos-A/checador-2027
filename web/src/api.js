@@ -51,6 +51,9 @@ export const plataforma = {
   retencion: (id, motivo) => pedir('POST', `/plataforma/empresas/${id}/retencion`, { body: { motivo }, headers: rhHeaders() }),
   eliminar: (id, body) => pedir('POST', `/plataforma/empresas/${id}/eliminar`, { body, headers: rhHeaders() }),
   bajas: () => pedir('GET', '/plataforma/bajas', { headers: rhHeaders() }),
+  whatsapp: () => pedir('GET', '/plataforma/whatsapp', { headers: rhHeaders() }),
+  guardarWhatsapp: (body) => pedir('PUT', '/plataforma/whatsapp', { body, headers: rhHeaders() }),
+  probarWhatsapp: (telefono) => pedir('POST', '/plataforma/whatsapp/prueba', { body: { telefono }, headers: rhHeaders() }),
   copiaExterna: () => pedir('GET', '/plataforma/copia-externa', { headers: rhHeaders() }),
   crearCopiaExterna: (body) => pedir('POST', '/plataforma/copia-externa', { body, headers: rhHeaders() }),
   copias: () => pedir('GET', '/plataforma/copias', { headers: rhHeaders() }),
@@ -150,7 +153,7 @@ export const convenios = {
 
 export const firmas = {
   ver: (id, codigo) => pedir('POST', `/firmas/${id}/ver`, { body: { codigo } }),
-  confirmar: (id, codigo) => pedir('POST', `/firmas/${id}/confirmar`, { body: { codigo } }),
+  confirmar: (id, codigo) => pedir('POST', `/firmas/${id}/confirmar`, { body: { codigo, acepto: true } }),
   objetar: (id, codigo, motivo) => pedir('POST', `/firmas/${id}/objetar`, { body: { codigo, motivo } }),
 };
 

@@ -3,7 +3,8 @@ import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
 import { comidasPorRevisar, fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
-import { enviarWhatsApp } from '../lib/notificador.js';
+import { enlace, notificar } from '../lib/whatsapp.js';
+import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
@@ -12,7 +13,7 @@ import { generarExpediente } from '../expediente.js';
 import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
 import {
-  armarResumen, cupoEmpleados, empleadosActivos, estadoFirmas, listarCorrecciones,
+  armarResumen, cupoEmpleados, firmasConCambios, firmasDeSemana, huellaResumen, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
   remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
@@ -58,7 +59,7 @@ export function rutasRh(db) {
     const hoy = fechaLocal(new Date(), req.empresa.zona_horaria);
     const empleados = await empleadosActivos(db, req.empresa.id);
     const semanas = await semanasDeEmpleados(db, req.empresa, empleados, lunes);
-    const firmas = await estadoFirmas(db, req.empresa.id, lunes);
+    const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
     const pendientes = await listarCorrecciones(db, req.empresa.id, 'pendiente');
     const remoto = await remotoUltimasSemanas(db, req.empresa, empleados, lunes);
 
@@ -625,9 +626,16 @@ export function rutasRh(db) {
   r.get('/firmas', async (req, res) => {
     const lunes = lunesDeReq(req);
     const empleados = await empleadosActivos(db, req.empresa.id);
-    const firmas = await estadoFirmas(db, req.empresa.id, lunes);
+    const firmas = await firmasDeSemana(db, req.empresa, empleados, lunes);
+    const { rows: msgs } = await db.query(
+      `SELECT DISTINCT ON (referencia) referencia, estado, error FROM mensajes WHERE empresa_id = $1 AND referencia = ANY($2::int[]) ORDER BY referencia, id DESC`,
+      [req.empresa.id, [...firmas.values()].map((f) => f.resumen_id)],
+    );
+    const mensaje = new Map(msgs.map((m) => [m.referencia, { estado: m.estado, error: m.error }]));
+    for (const f of firmas.values()) f.mensaje = mensaje.get(f.resumen_id) ?? null;
     res.json({
       semana: lunes,
+      terminada: semanaTerminada(req.empresa, lunes),
       firmas: empleados.map((e) => ({ empleado: e, ...(firmas.get(e.id) ?? { estado: 'sin_enviar' }) })),
     });
   });
@@ -637,29 +645,33 @@ export function rutasRh(db) {
     const lunes = lunesDeReq({ query: { semana: req.body?.semana } , empresa: req.empresa });
     const soloEmpleado = req.body?.empleado_id ? Number(req.body.empleado_id) : null;
     const empleados = (await empleadosActivos(db, req.empresa.id)).filter((e) => !soloEmpleado || e.id === soloEmpleado);
-    const firmas = await estadoFirmas(db, req.empresa.id, lunes);
+    if (!semanaTerminada(req.empresa, lunes)) return res.status(400).json({ error: 'Esta semana aún no termina: se envía a partir del lunes siguiente, con la semana completa.' });
     const semanas = await semanasDeEmpleados(db, req.empresa, empleados, lunes);
+    const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
 
     const enviados = [];
     for (const s of semanas) {
       const previa = firmas.get(s.empleado.id);
-      if (previa?.estado === 'firmada') continue;
+      if (previa?.estado === 'firmada') continue; // firmada y sin cambios
       if (previa?.estado === 'pendiente' && !soloEmpleado) continue; // ya tiene uno vigente: usar "recordar"
 
-      const resumen = armarResumen(s);
+      const resumen = armarResumen(s, req.empresa.zona_horaria);
       const codigo = generarCodigo();
       const sal = generarSal();
       const evento = await db.transaction((tx) => agregarEvento(tx, {
         empresa_id: req.empresa.id, empleado_id: s.empleado.id, clase: 'resumen_enviado',
         datos: {
-          semana: lunes, resumen, hash_resumen: sha256(jsonCanonico(resumen)),
+          semana: lunes, resumen, hash_resumen: huellaResumen(resumen), reemplaza_firma: previa?.cambio ? previa.resumen_id : undefined,
           codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo), canal: 'whatsapp',
         },
       }));
-      const mensaje = `Semana del ${fmtFecha(lunes)} al ${fmtFecha(s.domingo)}: ${resumen.ordinarias} h ordinarias, `
-        + `${resumen.extra_dobles} h extra dobles${resumen.extra_triples ? `, ${resumen.extra_triples} h extra triples` : ''}. `
-        + `Para confirmar responde con tu código ${codigo}. Si algo no cuadra, responde OBJETAR.`;
-      await enviarWhatsApp(s.empleado.telefono, mensaje);
+      const extra = Math.round((resumen.extra_dobles + resumen.extra_triples) * 100) / 100;
+      await notificar(db, {
+        empresaId: req.empresa.id, empleadoId: s.empleado.id, telefono: s.empleado.telefono, referencia: evento.id,
+        plantilla: 'codiwork_resumen', variables: [s.empleado.nombre.split(' ')[0], req.empresa.nombre, fmtFecha(lunes), fmtFecha(s.domingo), resumen.ordinarias, extra],
+        boton: enlace('f', evento.id, codigo),
+        consola: `${req.empresa.nombre}: tu semana del ${fmtFecha(lunes)} al ${fmtFecha(s.domingo)} (${resumen.ordinarias} h ordinarias, ${extra} h extra). Revísala en ${urlApp()}/a/${enlace('f', evento.id, codigo)}`,
+      });
       enviados.push({
         empleado_id: s.empleado.id, empleado: s.empleado.nombre, resumen_id: evento.id, resumen,
         ...(process.env.MODO_DEMO === 'true' ? { codigo_demo: codigo } : {}),
@@ -676,8 +688,10 @@ export function rutasRh(db) {
       [resumenId, req.empresa.id],
     );
     if (!resumen) return res.status(404).json({ error: 'Resumen no encontrado' });
-    const firmas = await estadoFirmas(db, req.empresa.id, resumen.datos.semana);
+    const { rows: [emp] } = await db.query(`SELECT id, nombre, tipo_jornada, hora_entrada FROM empleados WHERE id = $1`, [resumen.empleado_id]);
+    const firmas = await firmasDeSemana(db, req.empresa, [emp], resumen.datos.semana);
     const estado = firmas.get(resumen.empleado_id);
+    if (estado?.estado === 'desactualizada') return res.status(409).json({ error: 'Sus registros cambiaron después de enviarle este resumen: usa “Reenviar” para mandarle el actualizado.' });
     if (estado?.resumen_id !== resumenId || estado.estado !== 'pendiente') {
       return res.status(409).json({ error: 'Este resumen ya no está pendiente' });
     }
@@ -687,7 +701,12 @@ export function rutasRh(db) {
       empresa_id: req.empresa.id, empleado_id: resumen.empleado_id, clase: 'recordatorio',
       datos: { resumen_id: resumenId, numero: estado.recordatorios + 1, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo), canal: 'whatsapp' },
     }));
-    await enviarWhatsApp(resumen.telefono, `Recordatorio: confirma tus horas de la semana con el código ${codigo}.`);
+    await notificar(db, {
+      empresaId: req.empresa.id, empleadoId: resumen.empleado_id, telefono: resumen.telefono, referencia: resumenId,
+      plantilla: 'codiwork_recordatorio', variables: [emp.nombre.split(' ')[0], req.empresa.nombre, `tu semana del ${fmtFecha(resumen.datos.semana)}`],
+      boton: enlace('f', resumenId, codigo),
+      consola: `Recordatorio de ${req.empresa.nombre}: revisa tu semana en ${urlApp()}/a/${enlace('f', resumenId, codigo)}`,
+    });
     res.json({
       recordatorio: evento.id, numero: estado.recordatorios + 1,
       ...(process.env.MODO_DEMO === 'true' ? { codigo_demo: codigo } : {}),
@@ -703,7 +722,7 @@ export function rutasRh(db) {
     const lunes = lunesDeReq(req);
     const empleados = await empleadosActivos(db, req.empresa.id);
     const semanas = await semanasDeEmpleados(db, req.empresa, empleados, lunes);
-    const firmas = await estadoFirmas(db, req.empresa.id, lunes);
+    const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
     const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lineas = [
       ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'firma'],

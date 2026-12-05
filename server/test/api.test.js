@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { crearDb } from '../src/db.js';
 import { crearApp } from '../src/app.js';
-import { verificarCadena } from '../src/lib/cadena.js';
+import { agregarEvento, verificarCadena } from '../src/lib/cadena.js';
+import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jornada.js';
 import { hashToken, indicePin } from '../src/lib/seguridad.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { asegurarUsuarioPlataforma, codigoAltaPlataforma } from '../src/routes/plataforma.js';
@@ -102,28 +103,61 @@ test('corrección: se solicita, se aprueba una vez y queda en la cadena', async 
   assert.equal(futura.status, 400);
 });
 
-test('firma semanal: código incorrecto se rechaza, el correcto firma una sola vez', async () => {
-  const env = await api('POST', '/rh/firmas/enviar', RH, {});
+test('firma semanal: semana terminada, detalle por día, código, aceptación y cambios posteriores', async () => {
+  const lunes = lunesDe(fechaLocal(new Date(), 'America/Mexico_City'));
+  const pasado = sumarDias(lunes, -7);
+  const a = (hhmm) => new Date(inicioDelDiaLocal(sumarDias(pasado, 1), 'America/Mexico_City').getTime() + (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))) * 60000);
+  const entrada = await db.transaction((tx) => agregarEvento(tx, { empresa_id: 1, empleado_id: 1, clase: 'checada', hora: a('09:00'), datos: { tipo: 'entrada', origen: 'prueba', evidencia: {}, banderas: [] } }));
+  await db.transaction((tx) => agregarEvento(tx, { empresa_id: 1, empleado_id: 1, clase: 'checada', hora: a('17:30'), datos: { tipo: 'salida', origen: 'prueba', evidencia: {}, banderas: [] } }));
+
+  assert.equal((await api('POST', '/rh/firmas/enviar', RH, {})).status, 400, 'la semana en curso no se envía');
+  assert.equal((await api('GET', `/rh/firmas?semana=${pasado}`, RH)).body.terminada, true);
+  const env = await api('POST', '/rh/firmas/enviar', RH, { semana: pasado });
   assert.equal(env.status, 200);
   const [{ resumen_id, codigo_demo }] = env.body.enviados;
+  const J = { 'content-type': 'application/json' };
+  const vista = await api('POST', `/firmas/${resumen_id}/ver`, J, { codigo: codigo_demo });
+  assert.deepEqual(vista.body.resumen.detalle.map((x) => [x.entrada, x.salida, x.trabajado_min]), [['09:00', '17:30', 510]]);
+  assert.equal(vista.body.vigente, true);
+  assert.equal((await api('POST', `/firmas/${resumen_id}/confirmar`, J, { codigo: codigo_demo })).status, 400, 'debe marcar que revisó');
+  const { rows: [m] } = await db.query(`SELECT plantilla, estado, telefono FROM mensajes WHERE referencia = $1`, [resumen_id]);
+  assert.deepEqual([m.plantilla, m.estado], ['codiwork_resumen', 'no_enviado']);
+  const corto = await fetch(base.replace('/api', '') + `/a/f${resumen_id}-${codigo_demo}`, { redirect: 'manual' });
+  assert.equal(corto.headers.get('location'), `/#/firma/${resumen_id}?c=${codigo_demo}`);
 
-  const mal = await api('POST', `/firmas/${resumen_id}/confirmar`, { 'content-type': 'application/json' }, { codigo: '000000' === codigo_demo ? '111111' : '000000' });
+  const mal = await api('POST', `/firmas/${resumen_id}/confirmar`, { 'content-type': 'application/json' }, { codigo: '000000' === codigo_demo ? '111111' : '000000', acepto: true });
   assert.equal(mal.status, 403);
 
-  const bien = await api('POST', `/firmas/${resumen_id}/confirmar`, { 'content-type': 'application/json' }, { codigo: codigo_demo });
+  const bien = await api('POST', `/firmas/${resumen_id}/confirmar`, J, { codigo: codigo_demo, acepto: true });
   assert.equal(bien.status, 201);
-  const otraVez = await api('POST', `/firmas/${resumen_id}/confirmar`, { 'content-type': 'application/json' }, { codigo: codigo_demo });
-  assert.equal(otraVez.status, 409);
+  assert.equal((await api('POST', `/firmas/${resumen_id}/confirmar`, J, { codigo: codigo_demo, acepto: true })).status, 409);
+  assert.equal((await api('GET', `/rh/firmas?semana=${pasado}`, RH)).body.firmas[0].estado, 'firmada');
+  assert.equal((await api('GET', `/rh/resumen?semana=${pasado}`, RH)).body.indicadores.semanas_firmadas, 1);
 
-  const firmas = await api('GET', '/rh/firmas', RH);
-  assert.equal(firmas.body.firmas[0].estado, 'firmada');
+  // Una corrección aprobada después cambia la semana: la firma queda "con cambios" y se envía otra.
+  const sol = await api('POST', '/rh/correcciones', RH, { empleado_id: 1, reemplaza: entrada.id, tipo: 'entrada', hora: a('08:30').toISOString(), motivo: 'Llegó antes', solicitado_por: 'Juan' });
+  await api('POST', `/rh/correcciones/${sol.body.id}/decidir`, RH, { aprobar: true });
+  const f2 = (await api('GET', `/rh/firmas?semana=${pasado}`, RH)).body.firmas[0];
+  assert.equal(f2.estado, 'firmada_con_cambios');
+  assert.equal((await api('GET', `/rh/resumen?semana=${pasado}`, RH)).body.indicadores.semanas_firmadas, 0);
+  const env2 = await api('POST', '/rh/firmas/enviar', RH, { semana: pasado });
+  assert.equal(env2.body.enviados.length, 1);
+  const r2 = env2.body.enviados[0];
+  assert.equal(r2.resumen.detalle[0].corregida, true);
+
+  // Si cambia otra vez antes de que firme, el resumen viejo ya no se puede confirmar.
+  await db.transaction((tx) => agregarEvento(tx, { empresa_id: 1, empleado_id: 1, clase: 'checada', hora: a('18:00'), datos: { tipo: 'entrada', origen: 'prueba', evidencia: {}, banderas: [] } }));
+  await db.transaction((tx) => agregarEvento(tx, { empresa_id: 1, empleado_id: 1, clase: 'checada', hora: a('19:00'), datos: { tipo: 'salida', origen: 'prueba', evidencia: {}, banderas: [] } }));
+  assert.equal((await api('POST', `/firmas/${r2.resumen_id}/ver`, J, { codigo: r2.codigo_demo })).body.vigente, false);
+  assert.equal((await api('POST', `/firmas/${r2.resumen_id}/confirmar`, J, { codigo: r2.codigo_demo, acepto: true })).status, 409);
+  assert.equal((await api('GET', `/rh/firmas?semana=${pasado}`, RH)).body.firmas[0].estado, 'desactualizada');
+  assert.equal((await api('POST', `/rh/firmas/${r2.resumen_id}/recordar`, RH)).status, 409, 'no se recuerda uno viejo');
 });
 
 test('resumen de RH y nómina responden', async () => {
   const r = await api('GET', '/rh/resumen', RH);
   assert.equal(r.status, 200);
   assert.equal(r.body.empleados.length, 1);
-  assert.equal(r.body.indicadores.semanas_firmadas, 1);
   const csv = await api('GET', '/rh/nomina.csv', RH);
   assert.match(csv.body, /horas_ordinarias/);
 });
