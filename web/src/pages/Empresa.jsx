@@ -17,7 +17,7 @@ export default function Empresa({ onCambio, onAviso }) {
     try {
       const guardada = await rh.guardarEmpresa({
         nombre: d.nombre, rfc: d.rfc ?? '', domicilio: d.domicilio ?? '', correo_privacidad: d.correo_privacidad ?? '',
-        tolerancia_retardo_min: Number(d.tolerancia_retardo_min),
+        tolerancia_retardo_min: Number(d.tolerancia_retardo_min), firma_en_tablet: d.firma_en_tablet ?? 'salida',
       });
       setD({ ...d, ...guardada });
       onCambio();
@@ -50,6 +50,14 @@ export default function Empresa({ onCambio, onAviso }) {
         <label>Tolerancia de retardo (minutos)
           <input type="number" min={0} max={120} required value={d.tolerancia_retardo_min ?? 15} onChange={set('tolerancia_retardo_min')} />
           <small className="tenue">Llegar dentro de este margen después de la hora de entrada no cuenta como retardo. Pasándolo, el retardo se cuenta desde la hora de entrada.</small>
+        </label>
+        <label>En la tablet, avisar lo que falta por firmar
+          <select value={d.firma_en_tablet ?? 'salida'} onChange={set('firma_en_tablet')}>
+            <option value="salida">Al registrar la salida</option>
+            <option value="entrada">Al registrar la entrada</option>
+            <option value="ambos">En la entrada y en la salida</option>
+          </select>
+          <small className="tenue">El registro siempre se guarda primero. El trabajador elige «Revisar y firmar» o «Más tarde»; si pospone, se le vuelve a mostrar en el siguiente registro.</small>
         </label>
         {error && <p className="error">{error}</p>}
         <div className="acciones"><button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button></div>

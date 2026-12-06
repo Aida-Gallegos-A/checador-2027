@@ -365,6 +365,24 @@ td { font-variant-numeric: tabular-nums; }
 .tarjeta header .chip { margin-left: 0.5rem; }
 @media (max-width: 640px) { .chips-motivo { grid-template-columns: 1fr; } }
 
+/* ---------- Firma en la tablet ---------- */
+.kiosco-firmar { margin-top: 0.5rem; }
+.kiosco .boton-grande { min-height: 56px; }
+.kiosco-por-firmar { background: rgb(255 255 255 / 0.1); border-radius: 12px; padding: 1rem 1.25rem; width: min(560px, 100%); }
+.kiosco-por-firmar p { margin: 0 0 0.4rem; }
+.kiosco-por-firmar .acciones { justify-content: center; margin-top: 0.75rem; }
+.kiosco-firma { justify-content: flex-start; }
+.kiosco-firma h1 { font-size: 1.6rem; margin: 0; }
+.kiosco-pendientes { list-style: none; padding: 0; margin: 0; width: min(640px, 100%); display: grid; gap: 0.75rem; }
+.kiosco-pendientes li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: rgb(255 255 255 / 0.1); padding: 0.75rem 1rem; border-radius: 12px; text-align: left; font-size: 1.1rem; }
+.kiosco-scroll { background: #fff; color: #1d2a26; border-radius: 12px; padding: 0.75rem 1rem; width: min(720px, 100%); max-height: 48vh; overflow: auto; text-align: left; }
+.kiosco-documento { font-size: 1.05rem; line-height: 1.5; }
+.kiosco-casilla { font-size: 1.15rem; min-height: 44px; }
+.kiosco-casilla input { width: 28px; height: 28px; }
+.kiosco-firma .acciones { justify-content: center; flex-wrap: wrap; }
+.kiosco-firma textarea { width: 100%; font-size: 1.1rem; }
+@media (max-width: 640px) { .kiosco-pendientes li { flex-direction: column; align-items: stretch; } }
+
 /* ---------- Campo ---------- */
 .mi-captura { display: grid; gap: 0.75rem; justify-items: center; text-align: center; }
 .sitio { border-top: 1px solid var(--borde); padding: 0.5rem 0; }

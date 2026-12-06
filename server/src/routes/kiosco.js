@@ -4,6 +4,7 @@ import { agregarEvento } from '../lib/cadena.js';
 import { guardarFoto } from '../lib/almacen.js';
 import { hashToken, indicePin } from '../lib/seguridad.js';
 import { estadoCuenta } from '../lib/cuenta.js';
+import { convenioDe, firmarConvenio, firmarSemana, objetarSemana, pendientesDe, resumenDe, resumenVigente } from '../lib/firmar.js';
 import { avisoPrivacidad } from '../documentos/convenio.js';
 import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js';
 import {
@@ -23,7 +24,7 @@ export function rutasKiosco(db) {
     const token = req.get('x-kiosco-token');
     if (!token) return res.status(401).json({ error: 'Falta el token del kiosco' });
     const { rows: [centro] } = await db.query(
-      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa, e.pagado_hasta, e.prueba_hasta, e.eliminar_desde, e.zona_horaria, e.tolerancia_retardo_min, e.domicilio
+      `SELECT c.id, c.nombre, c.empresa_id, e.nombre AS empresa, e.activa, e.pagado_hasta, e.prueba_hasta, e.eliminar_desde, e.zona_horaria, e.tolerancia_retardo_min, e.domicilio, e.firma_en_tablet
          FROM centros c JOIN empresas e ON e.id = c.empresa_id
         WHERE c.token_kiosco_hash = $1`,
       [hashToken(token)],
@@ -120,10 +121,109 @@ export function rutasKiosco(db) {
       empleado: { id: emp.id, nombre: emp.nombre },
       banderas,
       hash: evento.hash,
+      pendientes: await mostrarPendientes(req, emp, tipo),
       retardo_min: tipo === 'entrada'
         ? minutosDeRetardo(evento.hora, fechaLocal(evento.hora, c.zona_horaria), emp.hora_entrada, c.tolerancia_retardo_min, c.zona_horaria)
         : null,
     });
+  });
+
+  // ---------- Firma en la tablet ----------
+  // Lo que tiene por firmar se ofrece DESPUÉS de guardar el registro: nunca lo bloquea.
+  const CUANDO = { salida: ['salida'], entrada: ['entrada'], ambos: ['entrada', 'salida'] };
+  const nota = (req, emp, datos) => db.transaction((tx) => agregarEvento(tx, {
+    empresa_id: req.centro.empresa_id, empleado_id: emp.id, clase: 'nota', datos: { ...datos, canal: 'tablet', centro_id: req.centro.id },
+  }));
+  async function mostrarPendientes(req, emp, tipo) {
+    if (!(CUANDO[req.centro.firma_en_tablet] ?? CUANDO.salida).includes(tipo)) return [];
+    const lista = await pendientesDe(db, req.centro.empresa_id, emp.id);
+    for (const p of lista) await nota(req, emp, { asunto: 'aviso_mostrado', evento: p.tipo === 'convenio' ? 'convenio_por_firmar' : 'semana_por_firmar', referencia: p.id });
+    return lista;
+  }
+  const evidenciaTablet = async (req, emp) => {
+    const foto = emp.sin_evidencia ? null : await guardarFoto(req.body?.foto);
+    return {
+      canal: 'tablet', metodo: 'pin_tablet', centro_id: req.centro.id, centro: req.centro.nombre,
+      evidencia: foto ?? {}, banderas: foto || emp.sin_evidencia ? [] : ['sin_foto'],
+    };
+  };
+  const responder = (res, r2, ok) => (r2.error ? res.status(r2.status).json({ error: r2.error }) : res.status(201).json(ok(r2)));
+
+  // "Tengo algo por firmar" desde el inicio de la tablet, o al tocar "Revisar" después de checar.
+  r.post('/pendientes', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    res.json({ empleado: { nombre: emp.nombre, foto: !emp.sin_evidencia }, pendientes: await pendientesDe(db, req.centro.empresa_id, emp.id) });
+  });
+
+  r.post('/posponer', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const lista = await pendientesDe(db, req.centro.empresa_id, emp.id);
+    for (const p of lista) await nota(req, emp, { asunto: 'aviso_pospuesto', evento: p.tipo === 'convenio' ? 'convenio_por_firmar' : 'semana_por_firmar', referencia: p.id });
+    res.json({ ok: true });
+  });
+
+  const semanaDe = async (req, emp) => resumenDe(db, { empresaId: req.centro.empresa_id, empleadoId: emp.id, resumenId: Number(req.body?.resumen_id) });
+
+  r.post('/semana/ver', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const r2 = await semanaDe(req, emp);
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.json({ resumen_id: r2.resumen.id, resumen: r2.resumen.datos.resumen, vigente: await resumenVigente(db, r2.resumen) });
+  });
+
+  r.post('/semana/confirmar', async (req, res) => {
+    if (req.body?.acepto !== true) return res.status(400).json({ error: 'Marca que revisaste tus registros de cada día' });
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const r2 = await semanaDe(req, emp);
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    responder(res, await firmarSemana(db, r2.resumen, await evidenciaTablet(req, emp)), (x) => ({ estado: 'firmada', evento: x.evento.id, hora: x.evento.hora }));
+  });
+
+  r.post('/semana/objetar', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const r2 = await semanaDe(req, emp);
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    responder(res, await objetarSemana(db, r2.resumen, req.body?.motivo, { canal: 'tablet', centro_id: req.centro.id, centro: req.centro.nombre }), (x) => ({ estado: 'objetada', evento: x.evento.id }));
+  });
+
+  const convenioDeTablet = async (req, emp) => convenioDe(db, { empresaId: req.centro.empresa_id, empleadoId: emp.id, convenioId: Number(req.body?.convenio_id) });
+
+  r.post('/convenio/ver', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const r2 = await convenioDeTablet(req, emp);
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    const c = r2.convenio;
+    res.json({ convenio_id: c.id, version: c.datos.version, documentos: c.datos.documentos.map(({ clave, titulo, version, texto }) => ({ clave, titulo, version, texto })) });
+  });
+
+  r.post('/convenio/firmar', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const r2 = await convenioDeTablet(req, emp);
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    responder(res, await firmarConvenio(db, r2.convenio, req.body?.aceptados, await evidenciaTablet(req, emp)), (x) => ({ estado: 'firmado', evento: x.evento.id, hora: x.evento.hora }));
+  });
+
+  // "Tengo dudas": no firma; queda la constancia y RH lo atiende, igual que en el enlace.
+  r.post('/convenio/dudas', async (req, res) => {
+    const motivo = String(req.body?.motivo ?? '').trim();
+    if (!motivo) return res.status(400).json({ error: 'Cuéntanos qué dudas tienes' });
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const r2 = await convenioDeTablet(req, emp);
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    const c = r2.convenio;
+    const evento = await db.transaction((tx) => agregarEvento(tx, {
+      empresa_id: c.empresa_id, empleado_id: c.empleado_id, clase: 'convenio_rechazado',
+      datos: { convenio_id: c.id, version: c.datos.version, hash_documentos: c.datos.hash_documentos, motivo: motivo.slice(0, 2000), canal: 'tablet', centro_id: req.centro.id },
+    }));
+    res.status(201).json({ estado: 'rechazado', evento: evento.id });
   });
 
   // Justo después de checar, el trabajador puede pedir que RH revise la hora (p. ej. el PIN no entró a la primera).

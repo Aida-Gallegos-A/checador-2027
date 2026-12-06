@@ -9,7 +9,7 @@ import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
-import { VERSIONES_CAMPO_VIGENTES } from '../documentos/convenio.js';
+import { VERSION_DOCUMENTOS, VERSIONES_CAMPO_VIGENTES } from '../documentos/convenio.js';
 import { generarExpediente } from '../expediente.js';
 import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
@@ -320,8 +320,8 @@ export function rutasRh(db) {
 
   // ---------- Empresa ----------
   r.get('/empresa', async (req, res) => {
-    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min } = req.empresa;
-    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa) });
+    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, firma_en_tablet } = req.empresa;
+    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, firma_en_tablet, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa) });
   });
 
   // ---------- Usuarios del panel (solo administradores) ----------
@@ -446,6 +446,7 @@ export function rutasRh(db) {
     if (b.nombre !== undefined && !limpio(b.nombre)) return res.status(400).json({ error: 'La razón social no puede quedar vacía' });
     if (b.rfc && !/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i.test(String(b.rfc).trim())) return res.status(400).json({ error: 'RFC inválido' });
     if (b.correo_privacidad && !/^\S+@\S+\.\S+$/.test(String(b.correo_privacidad).trim())) return res.status(400).json({ error: 'Correo inválido' });
+    if (b.firma_en_tablet !== undefined && !['salida', 'entrada', 'ambos'].includes(b.firma_en_tablet)) return res.status(400).json({ error: 'Opción de firma en tablet inválida' });
     const tolerancia = b.tolerancia_retardo_min !== undefined ? Number(b.tolerancia_retardo_min) : req.empresa.tolerancia_retardo_min;
     if (!Number.isInteger(tolerancia) || tolerancia < 0 || tolerancia > 120) return res.status(400).json({ error: 'La tolerancia debe ser de 0 a 120 minutos' });
     const nuevo = {
@@ -454,12 +455,13 @@ export function rutasRh(db) {
       domicilio: b.domicilio !== undefined ? limpio(b.domicilio) : req.empresa.domicilio,
       correo_privacidad: b.correo_privacidad !== undefined ? limpio(b.correo_privacidad) : req.empresa.correo_privacidad,
       tolerancia_retardo_min: tolerancia,
+      firma_en_tablet: b.firma_en_tablet ?? req.empresa.firma_en_tablet,
     };
     const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== req.empresa[k]).map(([k, v]) => [k, { antes: req.empresa[k], despues: v }]));
     if (Object.keys(cambios).length) {
       await db.transaction(async (tx) => {
-        await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6 WHERE id = $1`,
-          [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min]);
+        await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6, firma_en_tablet = $7 WHERE id = $1`,
+          [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min, nuevo.firma_en_tablet]);
         await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'cambio_empresa', cambios, registrado_por: limpio(b.registrado_por) ?? 'RH' } });
       });
     }
@@ -497,6 +499,16 @@ export function rutasRh(db) {
       enviados.push(conDemo({ empleado_id: e.id, empleado: e.nombre, convenio_id: r.convenio_id }, r.codigo));
     }
     res.json({ enviados, omitidos });
+  });
+
+  // Deja el convenio listo para firmarse en la tablet (no necesita teléfono). Si ya hay uno pendiente vigente, ese mismo.
+  r.post('/empleados/:id/convenio-tablet', async (req, res) => {
+    const { rows: [e] } = await db.query(`SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada FROM empleados WHERE id = $1 AND empresa_id = $2 AND activo`, [Number(req.params.id), req.empresa.id]);
+    if (!e) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const previo = (await estadoConvenios(db, req.empresa.id)).get(e.id);
+    if (previo?.estado === 'pendiente' && previo.version === VERSION_DOCUMENTOS && previo.modalidad === e.modalidad) return res.json({ convenio_id: previo.convenio_id, nuevo: false });
+    const r2 = await enviarConvenio(db, req.empresa, e, { enviadoPor: req.usuario.nombre });
+    res.status(201).json({ convenio_id: r2.convenio_id, nuevo: true });
   });
 
   r.post('/convenios/:id/recordar', async (req, res) => {

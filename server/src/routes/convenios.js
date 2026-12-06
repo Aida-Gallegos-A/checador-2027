@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
 import { crearValidador } from '../lib/codigos.js';
 import { convenioParaFirmar } from '../convenios.js';
+import { firmarConvenio } from '../lib/firmar.js';
 
 export function rutasConvenios(db) {
   const r = Router();
@@ -31,20 +32,11 @@ export function rutasConvenios(db) {
     if (req.body?.acepto !== true) return res.status(400).json({ error: 'Debes marcar que leíste y aceptas los documentos' });
     const conv = await cargar(req, res);
     if (!conv) return;
-    const evento = await db.transaction((tx) => agregarEvento(tx, {
-      empresa_id: conv.empresa_id, empleado_id: conv.empleado_id, clase: 'convenio_firmado',
-      datos: {
-        convenio_id: conv.id,
-        version: conv.datos.version,
-        hash_documentos: conv.datos.hash_documentos, // exactamente lo que firmó
-        documentos: conv.datos.documentos.map(({ clave, hash }) => ({ clave, hash })),
-        metodo: 'codigo_whatsapp',
-        telefono: conv.datos.telefono,
-        ip: req.ip,
-        agente: req.get('user-agent') ?? null,
-      },
-    }));
-    res.status(201).json({ estado: 'firmado', evento: evento.id, hora: evento.hora });
+    const r2 = await firmarConvenio(db, conv, conv.datos.documentos.map((d) => d.clave), {
+      canal: 'enlace_codigo', metodo: 'codigo_whatsapp', telefono: conv.datos.telefono, ip: req.ip, agente: req.get('user-agent') ?? null,
+    });
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.status(201).json({ estado: 'firmado', evento: r2.evento.id, hora: r2.evento.hora });
   });
 
   r.post('/:id/rechazar', async (req, res) => {

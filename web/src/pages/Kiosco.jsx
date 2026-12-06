@@ -2,10 +2,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
-import { ErrorApi, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
+import KioscoFirma from './KioscoFirma.jsx';
+import { ErrorApi, fechaCorta, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
 
 const INACTIVIDAD_MS = 20_000;
 const CONFIRMACION_MS = 6_000; // da tiempo de tocar "Pedir revisión"
+
+function textoPendiente(lista) {
+  const s = lista.find((p) => p.tipo === 'semana');
+  const partes = [];
+  if (lista.some((p) => p.tipo === 'convenio')) partes.push('tu convenio de registro de jornada');
+  if (s) partes.push(`tu semana del ${fechaCorta(s.semana)} al ${fechaCorta(s.domingo)}`);
+  const extra = lista.filter((p) => p.tipo === 'semana').length - 1;
+  return `Tienes ${partes.join(' y ')}${extra > 0 ? ` (y ${extra} semana${extra > 1 ? 's' : ''} más)` : ''} por firmar`;
+}
 
 /** El enlace de configuración (#/kiosco?activar=…) deja guardado el token en la tablet y se quita de la barra. */
 function tomarEnlaceDeActivacion() {
@@ -27,9 +37,10 @@ export default function Kiosco() {
   const [info, setInfo] = useState(null);
   const [desfase, setDesfase] = useState(0);
   const [ahora, setAhora] = useState(Date.now());
+  const [firma, setFirma] = useState(null); // pendientes por firmar en la tablet
 
   const reiniciar = useCallback(() => {
-    setPaso('tipo'); setTipo(null); setPin(''); setEmpleado(null); setAviso(null); setError(null); setResultado(null);
+    setPaso('tipo'); setTipo(null); setPin(''); setEmpleado(null); setAviso(null); setError(null); setResultado(null); setFirma(null);
   }, []);
 
   // Reloj con la hora del servidor (la tablet puede estar mal; el registro usa la del servidor).
@@ -53,12 +64,31 @@ export default function Kiosco() {
 
   useEffect(() => {
     if (paso !== 'listo' && paso !== 'revision_enviada') return;
-    const t = setTimeout(reiniciar, CONFIRMACION_MS);
+    // Con algo por firmar se deja más tiempo para decidir; si no toca nada, queda para el siguiente registro.
+    const t = setTimeout(reiniciar, paso === 'listo' && resultado?.pendientes?.length ? INACTIVIDAD_MS : CONFIRMACION_MS);
     return () => clearTimeout(t);
-  }, [paso, reiniciar]);
+  }, [paso, resultado, reiniciar]);
+
+  // Firma de lo pendiente: desde "Tengo algo por firmar" o desde el aviso después de checar.
+  async function abrirFirma(valor) {
+    setError(null);
+    try {
+      const r = await kiosco.pendientes(valor);
+      if (!r.pendientes.length) {
+        reiniciar(); setError(`${r.empleado.nombre}, no tienes nada por firmar.`);
+        setTimeout(() => setError(null), 5000); // que el nombre no se quede a la vista
+        return;
+      }
+      setEmpleado(r.empleado); setFirma(r.pendientes); setPaso('firma');
+    } catch (e) {
+      setPin('');
+      setError(e instanceof ErrorApi && e.status === 404 ? 'PIN no encontrado. Intenta de nuevo.' : e.message);
+    }
+  }
 
   async function identificar(valor) {
     setError(null);
+    if (tipo === 'firmar') return abrirFirma(valor);
     try {
       const r = await kiosco.identificar(valor);
       setEmpleado({ ...r.empleado, foto: r.tomar_foto !== false });
@@ -112,6 +142,7 @@ export default function Kiosco() {
               </button>
             ))}
           </div>
+          {info && <button className="boton-secundario boton-grande kiosco-firmar" onClick={() => { setTipo('firmar'); setPaso('pin'); setError(null); }}>Tengo algo por firmar</button>}
           {info && <AvisoEmpresa empresa={`${info.empresa}${info.domicilio ? `, ${info.domicilio},` : ''}`} cargar={kiosco.aviso}
             resumen="Al registrar se toma tu fotografía, sin reconocimiento facial, junto con tu nombre y hora, para llevar el control de tu jornada." />}
         </section>
@@ -119,7 +150,7 @@ export default function Kiosco() {
 
       {paso === 'pin' && (
         <section className="kiosco-centro">
-          <p className="sobretitulo">{TIPOS[tipo]}</p>
+          <p className="sobretitulo">{tipo === 'firmar' ? 'Firmar pendientes' : TIPOS[tipo]}</p>
           <h1>Teclea tu PIN</h1>
           <div className="pin-puntos" aria-label={`${pin.length} dígitos`}>
             {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? 'lleno' : ''} />)}
@@ -152,9 +183,21 @@ export default function Kiosco() {
           <p className="kiosco-hora">{hora(resultado.hora)}</p>
           <p>{resultado.empleado.nombre}</p>
           {resultado.retardo_min && <p className="kiosco-aviso">Entrada con retardo de {minutosTexto(resultado.retardo_min)}.</p>}
+          {resultado.pendientes?.length > 0 && (
+            <div className="kiosco-por-firmar">
+              <p><strong>{textoPendiente(resultado.pendientes)}</strong></p>
+              <p className="tenue">Tu registro ya quedó guardado.</p>
+              <div className="acciones">
+                <button className="boton boton-grande" onClick={() => abrirFirma(pin)}>Revisar y firmar</button>
+                <button className="boton-secundario boton-grande" onClick={async () => { try { await kiosco.posponer(pin); } catch { /* sigue pendiente */ } reiniciar(); }}>Más tarde</button>
+              </div>
+            </div>
+          )}
           <button className="boton-secundario" onClick={() => setPaso('revision')}>¿La hora no es correcta? Pedir revisión</button>
         </section>
       )}
+
+      {paso === 'firma' && firma && <KioscoFirma pin={pin} empleado={empleado} pendientes={firma} alSalir={reiniciar} />}
 
       {paso === 'revision' && resultado && (
         <Revision resultado={resultado} pin={pin} onCancelar={reiniciar} onEnviada={() => setPaso('revision_enviada')} />

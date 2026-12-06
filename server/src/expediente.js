@@ -13,6 +13,10 @@ import { estadoFirmas, firmasConCambios, listarCorrecciones, semanasDeEmpleados 
 
 const C = { marca: '#123D33', acento: '#15805C', texto: '#18211E', tenue: '#5D6964', borde: '#DFE5E1', fondo: '#F3F6F4', critico: '#B42318', alerta: '#B45309' };
 const MARGEN = 50;
+/** Cómo se identificó al firmar: tablet con PIN y foto, o enlace con código. */
+const COMO_FIRMO = (e) => (e.datos.canal === 'tablet'
+  ? `en la tablet ${e.datos.centro ?? ''} con su PIN${e.datos.evidencia?.foto_sha256 ? ` y foto ${e.datos.evidencia.foto_sha256.slice(0, 12)}...` : ' (sin foto)'}`
+  : `con código (IP ${e.datos.ip ?? '-'})`);
 const CANAL_AVISO = { push: 'notificación de Mi checador', correo: 'correo', whatsapp_oficial: 'WhatsApp', whatsapp_manual: 'WhatsApp de RH', tablet: 'tablet' };
 const canal = (c) => ({ whatsapp: 'WhatsApp', sms: 'SMS' }[c] ?? c ?? '-');
 const MODALIDAD = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido (oficina y a distancia, sin días fijos)' };
@@ -241,7 +245,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
       ['Respuesta', respuestaConvenio
         ? `${respuestaConvenio.clase === 'convenio_firmado' ? 'FIRMADO' : 'NO ACEPTADO'} el ${fechaHora(respuestaConvenio.hora_servidor)} (evento ${respuestaConvenio.id})`
         : 'Pendiente'],
-      ...(respuestaConvenio?.clase === 'convenio_firmado' ? [['Método de firma', `Código de 6 dígitos enviado por WhatsApp; IP ${respuestaConvenio.datos.ip ?? '-'}`]] : []),
+      ...(respuestaConvenio?.clase === 'convenio_firmado' ? [['Método de firma', respuestaConvenio.datos.canal === 'tablet' ? `En la tablet ${respuestaConvenio.datos.centro ?? ''}, con su PIN${respuestaConvenio.datos.evidencia?.foto_sha256 ? ' y foto' : ''}; aceptó cada documento` : `Código de 6 dígitos; IP ${respuestaConvenio.datos.ip ?? '-'}`]] : []),
       ...(respuestaConvenio?.clase === 'convenio_rechazado' ? [['Motivo expresado', respuestaConvenio.datos.motivo]] : []),
       ['Hash de los documentos', convenio.datos.hash_documentos],
     ]);
@@ -371,14 +375,14 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   const DESCR = {
     resumen_enviado: (e) => `Resumen semana ${fechaCorta(e.datos.semana)} generado${e.datos.canal ? ` y enviado por ${canal(e.datos.canal)}` : ''}: ${e.datos.resumen?.ordinarias} h ord., ${e.datos.resumen?.extra_dobles} dobles, ${e.datos.resumen?.extra_triples} triples`,
     recordatorio: (e) => (e.datos.convenio_id ? `Recordatorio ${e.datos.numero} del convenio` : `Recordatorio ${e.datos.numero} del resumen semanal (evento ${e.datos.resumen_id})`),
-    firma: (e) => `Confirmó su semana del ${fechaCorta(e.datos.semana)} con código (IP ${e.datos.ip ?? '-'})`,
-    objecion: (e) => `Objetó su semana del ${fechaCorta(e.datos.semana)}: "${e.datos.motivo}"`,
+    firma: (e) => `Confirmó su semana del ${fechaCorta(e.datos.semana)} ${COMO_FIRMO(e)}`,
+    objecion: (e) => `Objetó su semana del ${fechaCorta(e.datos.semana)}${e.datos.canal === 'tablet' ? ` en la tablet ${e.datos.centro ?? ''}` : ''}: "${e.datos.motivo}"`,
     convenio_enviado: (e) => `Convenio versión ${e.datos.version} enviado al ${e.datos.telefono ?? '-'}`,
-    convenio_firmado: (e) => `Firmó el convenio (IP ${e.datos.ip ?? '-'})`,
+    convenio_firmado: (e) => `Firmó el convenio ${COMO_FIRMO(e)}`,
     convenio_rechazado: (e) => `No aceptó el convenio: "${e.datos.motivo}"`,
     correccion_solicitada: (e) => `Solicitud de corrección #${e.id} por ${e.datos.solicitado_por}`,
     correccion_rechazada: (e) => `Corrección #${e.datos.correccion_id} rechazada por ${e.datos.decidido_por}`,
-    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_enviado: `Aviso "${e.datos.evento}": ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
+    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_mostrado: `Se le mostró en la tablet: ${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'} por firmar`, aviso_pospuesto: `Eligió firmar más tarde (${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'})`, aviso_enviado: `Aviso "${e.datos.evento}": ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
   };
   const constancias = [...new Map([...eventos, ...convEventos].map((e) => [e.id, e])).values()]
     .filter((e) => DESCR[e.clase] && e.clase !== 'checada' && e.clase !== 'correccion_aprobada')

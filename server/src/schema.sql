@@ -272,6 +272,11 @@ CREATE TABLE IF NOT EXISTS bajas_empresa (
   archivos_pendientes  jsonb NOT NULL DEFAULT '[]'::jsonb
 );
 
+-- Firma en la tablet: en qué registro se le muestra al trabajador lo que tiene por firmar.
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS firma_en_tablet text NOT NULL DEFAULT 'salida';
+ALTER TABLE empresas DROP CONSTRAINT IF EXISTS empresas_firma_en_tablet_check;
+ALTER TABLE empresas ADD CONSTRAINT empresas_firma_en_tablet_check CHECK (firma_en_tablet IN ('salida', 'entrada', 'ambos'));
+
 CREATE INDEX IF NOT EXISTS bitacora_empleado_hora ON bitacora (empresa_id, empleado_id, clase, hora);
 CREATE INDEX IF NOT EXISTS bitacora_empresa_id ON bitacora (empresa_id, id);
 

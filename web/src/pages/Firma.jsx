@@ -1,10 +1,10 @@
 // Página que abre el trabajador desde el enlace de WhatsApp: revisa cada día de su semana y la confirma u objeta.
 import { useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
-import { fechaCorta, firmas, h, minutosTexto } from '../api.js';
+import DetalleSemana from '../components/DetalleSemana.jsx';
+import { fechaCorta, firmas } from '../api.js';
 
 const codigoDeUrl = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('c') ?? '';
-const hm = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
 export default function Firma({ resumenId }) {
   const [codigo, setCodigo] = useState(codigoDeUrl);
@@ -61,31 +61,7 @@ export default function Firma({ resumenId }) {
         <>
           <h1>{d.empleado}: semana del {fechaCorta(r.semana)} al {fechaCorta(r.domingo)}</h1>
           {!d.vigente && <p className="nota-alerta" role="alert">Tus registros cambiaron después de que se te envió este resumen. No lo confirmes: RH te mandará el actualizado. Si algo no cuadra, puedes objetarlo.</p>}
-          {r.detalle && (
-            <div className="tabla-scroll">
-              <table className="tabla-firma">
-                <thead><tr><th>Día</th><th>Horario</th><th>Trabajado</th></tr></thead>
-                <tbody>
-                  {r.detalle.map((x) => (
-                    <tr key={x.fecha}>
-                      <td>{fechaCorta(x.fecha)}</td>
-                      <td>{x.entrada} a {x.salida ?? <span className="texto-critico">sin salida</span>}
-                        <small className="tenue">{[x.comida_min ? `comida ${minutosTexto(x.comida_min)}` : 'sin comida', x.retardo_min && `retardo ${minutosTexto(x.retardo_min)}`, x.corregida && 'con corrección aprobada'].filter(Boolean).join(' · ')}</small></td>
-                      <td><strong>{hm(x.trabajado_min)} h</strong></td>
-                    </tr>
-                  ))}
-                  {r.detalle.length === 0 && <tr><td colSpan={3} className="tenue">Sin registros esta semana.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <dl className="resumen-firma">
-            <div><dt>Días trabajados</dt><dd>{r.dias}</dd></div>
-            <div><dt>Horas ordinarias</dt><dd>{h(r.ordinarias)}</dd></div>
-            <div><dt>Horas extra dobles</dt><dd>{h(r.extra_dobles)}</dd></div>
-            {r.extra_triples > 0 && <div><dt>Horas extra triples</dt><dd>{h(r.extra_triples)}</dd></div>}
-            {r.jornadas_incompletas > 0 && <div><dt>Días sin salida registrada</dt><dd>{r.jornadas_incompletas}</dd></div>}
-          </dl>
+          <DetalleSemana r={r} />
           {error && <p className="error" role="alert">{error}</p>}
           {!objetando ? (
             <>

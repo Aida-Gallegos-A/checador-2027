@@ -77,6 +77,14 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
     } catch (err) { setError(err.message); }
   }
 
+  async function convenioEnTablet(emp) {
+    try {
+      await rh.convenioTablet(emp.id);
+      await cargar();
+      onAviso(`Listo: la próxima vez que ${emp.nombre} cheque en la tablet le aparecerá su convenio para leerlo y firmarlo con su PIN. También puede tocar «Tengo algo por firmar» en la tablet ahora mismo.`);
+    } catch (err) { setError(err.message); }
+  }
+
   async function recordarConvenio(c, nombre) {
     try {
       const r = await rh.recordarConvenio(c.convenio_id);
@@ -142,6 +150,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                           {(c.estado === 'sin_enviar' || c.estado === 'rechazado') && e.telefono && (
                             <button className="enlace" onClick={() => enviarConvenio([e.id])}>{c.estado === 'rechazado' ? 'Reenviar' : 'Enviar'}</button>
                           )}
+                          {c.estado !== 'firmado' && <button className="enlace" onClick={() => convenioEnTablet(e)}>Firmar convenio en tablet</button>}
                         </div>
                       </>
                     );
@@ -157,7 +166,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
           </tbody>
         </table>
       </div>
-      <p className="tenue">El teléfono se usa para mandar por WhatsApp el convenio y el resumen semanal a firmar. Sin teléfono no hay firma.</p>
+      <p className="tenue">El convenio y la semana se pueden firmar en la tablet con el PIN y foto. El teléfono sirve para enviarle un enlace cuando no pasa por la tablet.</p>
 
       {importando && (
         <ImportarEmpleados empresa={empresa} onCerrar={() => setImportando(false)} onImportado={() => { cargar(); onCambio(); }} />

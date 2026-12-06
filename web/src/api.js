@@ -70,7 +70,17 @@ export const kiosco = {
   checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
   aviso: () => pedir('GET', '/kiosco/aviso', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   correccion: (datos) => pedir('POST', '/kiosco/correccion', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
+  // Firmar en la tablet lo pendiente (semana o convenio). Cada llamada lleva el PIN.
+  pendientes: (pin) => pedirK('/kiosco/pendientes', { pin }),
+  posponer: (pin) => pedirK('/kiosco/posponer', { pin }),
+  semana: (pin, resumen_id) => pedirK('/kiosco/semana/ver', { pin, resumen_id }),
+  firmarSemana: (pin, resumen_id, foto) => pedirK('/kiosco/semana/confirmar', { pin, resumen_id, foto, acepto: true }),
+  objetarSemana: (pin, resumen_id, motivo) => pedirK('/kiosco/semana/objetar', { pin, resumen_id, motivo }),
+  convenio: (pin, convenio_id) => pedirK('/kiosco/convenio/ver', { pin, convenio_id }),
+  firmarConvenio: (pin, convenio_id, aceptados, foto) => pedirK('/kiosco/convenio/firmar', { pin, convenio_id, aceptados, foto }),
+  dudasConvenio: (pin, convenio_id, motivo) => pedirK('/kiosco/convenio/dudas', { pin, convenio_id, motivo }),
 };
+function pedirK(ruta, body) { return pedir('POST', ruta, { body, headers: { 'x-kiosco-token': tokens.kiosco() } }); }
 
 /** Motivos frecuentes para pedir revisión de una checada. */
 export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar'];
@@ -113,6 +123,7 @@ export const rh = {
   convenios: () => pedir('GET', '/rh/convenios', { headers: rhHeaders() }),
   enviarConvenios: (body = {}) => pedir('POST', '/rh/convenios/enviar', { body, headers: rhHeaders() }),
   recordarConvenio: (id) => pedir('POST', `/rh/convenios/${id}/recordar`, { headers: rhHeaders() }),
+  convenioTablet: (id) => pedir('POST', `/rh/empleados/${id}/convenio-tablet`, { headers: rhHeaders() }),
   /** Descarga el expediente PDF y devuelve su huella SHA-256. */
   async expediente({ empleado_id, desde, hasta, generado_por }) {
     const q = new URLSearchParams({ empleado_id, desde, hasta, generado_por: generado_por || 'RH' });
