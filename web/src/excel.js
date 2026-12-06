@@ -20,7 +20,7 @@ function campoDe(encabezado) {
   const n = normal(encabezado);
   if (!n) return null;
   for (const [campo, opciones] of Object.entries(ENCABEZADOS)) if (opciones.includes(n)) return campo;
-  // Tolerante: "Nombre del empleado", "Teléfono (WhatsApp)", etc.
+  // Tolerante: "Nombre del empleado", "Teléfono celular", etc.
   for (const [campo, opciones] of Object.entries(ENCABEZADOS)) if (opciones.some((o) => o.length > 3 && n.startsWith(o))) return campo;
   return null;
 }
@@ -117,7 +117,7 @@ export async function descargarPlantilla() {
     ['2. Obligatorios: Número, Nombre y Modalidad.'],
     ['3. Modalidad: Presencial (oficina, planta, tienda), Campo (guardias, choferes, técnicos), Home office, o Híbrido (unos días en oficina y otros a distancia, sin días fijos).'],
     ['4. Jornada: Diurna (8 h), Nocturna (7 h) o Mixta (7.5 h). Si la dejas vacía se toma Diurna.'],
-    ['5. Teléfono: celular a 10 dígitos. Ahí le llegan por WhatsApp el convenio y su resumen semanal para firmar.'],
+    ['5. Teléfono: celular a 10 dígitos. Opcional.'],
     ['6. PIN: 4 dígitos para el kiosco. Déjalo vacío y el sistema genera uno distinto para cada quien.'],
     ['7. Si un número de empleado ya existe, se actualizan sus datos (su PIN no cambia).'],
     ['8. Para que no se pierdan los ceros a la izquierda (005), las columnas Número y PIN de esta plantilla ya son de texto.'],

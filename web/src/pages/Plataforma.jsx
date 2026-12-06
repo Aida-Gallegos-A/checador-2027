@@ -177,7 +177,7 @@ function Panel({ usuario, onSalir, onTerminada }) {
             </div>
           )}
         </section>
-        <WhatsApp onAviso={setAviso} />
+        {import.meta.env.VITE_WHATSAPP === 'true' && <WhatsApp onAviso={setAviso} />}
         <CopiaExterna onAviso={setAviso} />
         <CopiasYBajas version={version} onListo={(m) => { setAviso(m); recargar(); }} />
       </main>

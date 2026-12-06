@@ -1,4 +1,4 @@
-// Página que abre el trabajador desde WhatsApp: escribe su código, lee los tres documentos y firma.
+// Página que abre el trabajador desde su enlace: escribe su código, lee los tres documentos y firma.
 import { useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { convenios } from '../api.js';
@@ -49,7 +49,7 @@ export default function Convenio({ convenioId }) {
         <p className="sobretitulo">Convenio de registro de jornada</p>
         <form className="formulario" onSubmit={intentar(async () => setDatos(await convenios.ver(convenioId, codigo)))}>
           <h1>Escribe tu código</h1>
-          <p className="tenue">Te llegó por WhatsApp junto con el enlace a esta página.</p>
+          <p className="tenue">Te lo dio RH junto con el enlace a esta página.</p>
           <input className="codigo" inputMode="numeric" maxLength={6} value={codigo} autoFocus aria-label="Código de 6 dígitos"
             onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} />
           {error && <p className="error">{error}</p>}

@@ -14,8 +14,8 @@ import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALI
 const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar', firmada_con_cambios: 'Firmada · hubo cambios', desactualizada: 'Pendiente · hubo cambios' };
-const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'WhatsApp sin conectar', pendiente: 'Pendiente: se le muestra al checar' };
-const CANAL = { push: 'notificación', correo: 'correo', whatsapp_oficial: 'WhatsApp', tablet: 'tablet' };
+const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'No enviado', pendiente: 'Pendiente: se le muestra al checar' };
+const CANAL = { push: 'notificación', correo: 'correo', tablet: 'tablet' };
 
 export default function PanelRh() {
   const sesion = useSesion();

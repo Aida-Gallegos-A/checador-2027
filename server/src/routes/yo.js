@@ -48,7 +48,7 @@ export function rutasYo(db) {
     if (!telefono) return res.status(400).json({ error: 'Escribe tu celular a 10 dígitos' });
     if (!porIp(req.ip) || !porTelefono(telefono)) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
 
-    const respuesta = { ok: true, mensaje: 'Si tu número está registrado, te llegará un código por WhatsApp.' };
+    const respuesta = { ok: true, mensaje: 'Si tu número está registrado, te llegará un código.' };
     const { rows: [emp] } = await db.query(
       `SELECT e.id, e.empresa_id, e.nombre, e.telefono FROM empleados e JOIN empresas em ON em.id = e.empresa_id AND em.activa
         WHERE e.telefono = $1 AND e.activo ORDER BY e.id DESC LIMIT 1`, [telefono],
@@ -113,7 +113,7 @@ export function rutasYo(db) {
   // Cómo se puede activar: con el QR de RH siempre; con código por WhatsApp solo si el WhatsApp oficial está encendido.
   r.get('/opciones', async (_req, res) => {
     const wa = Boolean((await configuracion(db).catch(() => null))?.activo);
-    res.json({ whatsapp: wa || process.env.MODO_DEMO === 'true' });
+    res.json({ whatsapp: wa });
   });
 
   // Vincular con el QR que RH muestra en persona. Un solo uso, 10 min. El celular anterior se desvincula.

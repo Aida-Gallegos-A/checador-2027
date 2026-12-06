@@ -157,8 +157,8 @@ export function rutasRh(db) {
         });
         return e;
       });
-      // Al alta se manda el convenio por WhatsApp (si hay teléfono), salvo que RH diga lo contrario.
-      const convenio = b.enviar_convenio !== false && emp.telefono
+      // Al alta el convenio queda listo para firmar (tablet, Mi checador o enlace), salvo que RH diga lo contrario.
+      const convenio = b.enviar_convenio !== false
         ? await enviarConvenio(db, req.empresa, emp, { enviadoPor: limpio(b.registrado_por) ?? 'RH' })
         : null;
       res.status(201).json({ ...emp, pin, convenio: convenio && conDemo({ convenio_id: convenio.convenio_id }, convenio.codigo) });
@@ -261,7 +261,7 @@ export function rutasRh(db) {
         if (pinesUsados.has(idx)) errores.push('Ese PIN ya lo usa otra persona');
         else pinesUsados.add(idx);
       }
-      if (!existente && !d.telefono) avisos.push('Sin teléfono: no podrá firmar por WhatsApp');
+      if (!existente && !d.telefono) avisos.push('Sin teléfono registrado');
 
       return { fila, ...d, accion: errores.length ? 'error' : accion, errores, avisos, cambios, existente };
     });
@@ -313,11 +313,10 @@ export function rutasRh(db) {
       return nuevos;
     });
 
-    // Convenio por WhatsApp a los nuevos con teléfono (fuera de la transacción: el alta ya quedó).
+    // Convenio listo para firmar para los nuevos (fuera de la transacción: el alta ya quedó).
     let convenios = 0;
     if (req.body.enviar_convenio !== false) {
       for (const c of creados) {
-        if (!c.empleado.telefono) continue;
         const r = await enviarConvenio(db, req.empresa, c.empleado, { enviadoPor: registradoPor });
         Object.assign(c, conDemo({ convenio_id: r.convenio_id }, r.codigo));
         convenios += 1;
@@ -502,7 +501,6 @@ export function rutasRh(db) {
       const desactualizado = e.modalidad === 'campo' && (!VERSIONES_CAMPO_VIGENTES.includes(previo?.version) || previo?.modalidad !== 'campo');
       if (actual === 'firmado' && !(ids && desactualizado)) { if (ids) omitidos.push({ empleado: e.nombre, motivo: 'Ya firmó' }); continue; }
       if (!ids && actual !== 'sin_enviar') continue;
-      if (!e.telefono) { omitidos.push({ empleado: e.nombre, motivo: 'Sin teléfono' }); continue; }
       const r = await enviarConvenio(db, req.empresa, e, { enviadoPor: limpio(req.body?.registrado_por) ?? 'RH' });
       enviados.push(conDemo({ empleado_id: e.id, empleado: e.nombre, convenio_id: r.convenio_id }, r.codigo));
     }
@@ -556,7 +554,7 @@ export function rutasRh(db) {
     res.status(201).json(x);
   });
 
-  // Enlace de firma (7 días, se abre con el NIP). RH lo comparte desde su propio WhatsApp o lo copia.
+  // Enlace de firma (7 días, se abre con el NIP). RH lo copia y lo comparte.
   r.post('/enlaces', async (req, res) => {
     const tipo = req.body?.tipo;
     const referencia = Number(req.body?.referencia);
@@ -577,17 +575,15 @@ export function rutasRh(db) {
       ? `tu semana del ${fmtFecha(d.resumen.datos.semana)} al ${fmtFecha(sumarDias(d.resumen.datos.semana, 6))} está lista para revisar y firmar`
       : 'tu convenio de registro de jornada está listo para leer y firmar';
     const texto = `Hola ${e.nombre.split(' ')[0]}, ${que} (${req.empresa.nombre}): ${enl.url}\nÁbrelo con tu NIP de firma. Vence el ${vence}.`;
-    const tel = String(e.telefono ?? '').replace(/\D/g, '');
     res.status(201).json({
       enlace_id: enl.id, url: enl.url, expira: enl.expira, texto, tiene_nip: e.tiene_nip, empleado: e.nombre,
-      whatsapp_url: tel ? `https://wa.me/${tel.length === 10 ? `52${tel}` : tel}?text=${encodeURIComponent(texto)}` : null,
     });
   });
 
-  // Cada vez que RH comparte el enlace queda constancia (por WhatsApp desde su teléfono, o copiado).
+  // Cada vez que RH comparte el enlace queda constancia (copiado).
   r.post('/enlaces/:id/compartido', async (req, res) => {
     const medio = req.body?.medio;
-    if (!['whatsapp', 'copiado'].includes(medio)) return res.status(400).json({ error: 'Medio inválido' });
+    if (medio !== 'copiado') return res.status(400).json({ error: 'Medio inválido' });
     const { rows: [e] } = await db.query(`SELECT id, empleado_id, referencia FROM enlaces_firma WHERE id = $1 AND empresa_id = $2`, [Number(req.params.id), req.empresa.id]);
     if (!e) return res.status(404).json({ error: 'Enlace no encontrado' });
     await db.transaction((tx) => agregarEvento(tx, {
@@ -863,7 +859,7 @@ function alertasNom037(emp, r) {
   return [];
 }
 
-/** En modo demo la respuesta incluye el código (en producción solo llega por WhatsApp). */
+/** En modo demo la respuesta incluye el código (en producción no se muestra). */
 const conDemo = (obj, codigo) => (process.env.MODO_DEMO === 'true' ? { ...obj, codigo_demo: codigo } : obj);
 
 const MODALIDADES = ['presencial', 'campo', 'home_office', 'hibrido'];

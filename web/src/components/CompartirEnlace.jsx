@@ -1,5 +1,5 @@
-// RH genera un enlace de firma (7 días, se abre con el NIP del trabajador) y lo comparte desde su propio WhatsApp
-// o lo copia. Cada vez queda constancia en la bitácora. Correo: pendiente (se decidió posponerlo).
+// RH genera un enlace de firma (7 días, se abre con el NIP del trabajador) y lo copia para
+// compartirlo. Cada vez queda constancia en la bitácora. Correo: pendiente (se decidió posponerlo).
 import { useEffect, useState } from 'react';
 import { rh } from '../api.js';
 
@@ -14,7 +14,7 @@ export default function CompartirEnlace({ tipo, referencia, nombre, onCerrar }) 
   async function copiar() {
     try { await navigator.clipboard.writeText(d.texto); } catch { window.prompt('Copia el mensaje:', d.texto); }
     await registrar('copiado');
-    setHecho('Mensaje con el enlace copiado. Pégalo en el chat o correo que uses con la persona.');
+    setHecho('Mensaje con el enlace copiado. Pégalo en el medio que uses con la persona.');
   }
 
   return (
@@ -35,14 +35,10 @@ export default function CompartirEnlace({ tipo, referencia, nombre, onCerrar }) 
             )}
             <p className="compartir-url">{d.url}</p>
             <div className="compartir-botones">
-              {d.whatsapp_url
-                ? <a className="boton" href={d.whatsapp_url} target="_blank" rel="noreferrer" onClick={() => { registrar('whatsapp'); setHecho('Se abrió WhatsApp con el mensaje listo; solo toca enviar.'); }}>Enviar por WhatsApp</a>
-                : <p className="tenue">Sin teléfono registrado: copia el enlace y compártelo como prefieras.</p>}
-              <button className="boton-secundario" onClick={copiar}>Copiar enlace</button>
+              <button className="boton" onClick={copiar}>Copiar enlace</button>
               <button className="boton-secundario" disabled title="Pendiente">Enviar por correo (próximamente)</button>
             </div>
             {hecho && <p className="texto-ok" role="status">{hecho}</p>}
-            <p className="tenue">«Enviar por WhatsApp» abre WhatsApp en tu teléfono o computadora con el mensaje escrito; lo envías tú, desde tu número.</p>
           </>
         )}
       </div>

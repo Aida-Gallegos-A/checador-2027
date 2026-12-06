@@ -176,7 +176,7 @@ function Kioscos({ esAdmin, onAviso }) {
 
       {enlace && (
         <UnaSolaVez titulo={`Enlace del kiosco "${enlace.nombre}"`} filas={[['Enlace', enlace.url]]} onCerrar={() => setEnlace(null)}
-          nota="Ábrelo en la tablet (puedes mandártelo por WhatsApp). Quien tenga este enlace puede registrar checadas: no lo compartas con nadie más." />
+          nota="Ábrelo en la tablet. Quien tenga este enlace puede registrar checadas: no lo compartas con nadie más." />
       )}
 
       {nombre !== null && (

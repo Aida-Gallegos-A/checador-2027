@@ -10,7 +10,7 @@ const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'pr
 const ESTADO_CONVENIO = { firmado: 'Firmado', pendiente: 'Pendiente', rechazado: 'Tiene dudas', sin_enviar: 'Sin enviar' };
 const CLASE_CONVENIO = { firmado: 'firmada', pendiente: 'pendiente', rechazado: 'objetada', sin_enviar: 'sin_enviar' };
 
-/** Texto del aviso con el enlace de demo para abrir la firma (en producción el código solo llega por WhatsApp). */
+/** Texto del aviso con el enlace de demo para abrir la firma (en producción no se muestra). */
 const enlaceDemo = (c) => (c?.codigo_demo ? <> · Demo: <a href={'#/convenio/' + c.convenio_id} target="_blank" rel="noreferrer">abrir convenio</a> con el código <strong>{c.codigo_demo}</strong></> : null);
 
 export default function Empleados({ empresa, onCambio, onAviso }) {
@@ -37,7 +37,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       if (form.modo === 'alta') {
         const r = await rh.altaEmpleado({ ...d, pin: d.pin || undefined });
         await listo(<span>{r.nombre} dado de alta. PIN para el kiosco: <strong className="pin-grande">{r.pin}</strong> (anótalo: no se vuelve a mostrar).
-          {r.convenio ? <> Convenio enviado por WhatsApp{enlaceDemo(r.convenio)}.</> : d.telefono ? '' : ' Sin teléfono no se pudo enviar el convenio.'}</span>);
+          {r.convenio && <> Su convenio quedó listo para firmar en la tablet o en Mi checador{enlaceDemo(r.convenio)}.</>}</span>);
       } else {
         await rh.editarEmpleado(d.id, {
           nombre: d.nombre, puesto: d.puesto, telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
@@ -93,7 +93,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       const r = await rh.enviarConvenios(ids ? { empleado_ids: ids } : {});
       await cargar();
       onAviso(<span>
-        {r.enviados.length ? `Convenio enviado por WhatsApp a ${r.enviados.map((x) => x.empleado).join(', ')}.` : 'No había a quién enviar.'}
+        {r.enviados.length ? `Convenio listo para firmar: ${r.enviados.map((x) => x.empleado).join(', ')}.` : 'No había a quién enviar.'}
         {r.omitidos.length > 0 && ` No se envió a: ${r.omitidos.map((o) => `${o.empleado} (${o.motivo.toLowerCase()})`).join(', ')}.`}
         {r.enviados.length === 1 && enlaceDemo(r.enviados[0])}
       </span>);
@@ -120,7 +120,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
   const visibles = lista.filter((e) => verBajas || e.activo);
   const bajas = lista.filter((e) => !e.activo).length;
   const conv = new Map(convenios.convenios.map((c) => [c.empleado.id, c]));
-  const porEnviar = convenios.convenios.filter((c) => c.estado === 'sin_enviar' && c.empleado.telefono).length;
+  const porEnviar = convenios.convenios.filter((c) => c.estado === 'sin_enviar').length;
   const firmados = convenios.convenios.filter((c) => c.estado === 'firmado').length;
   const FALTA = { rfc: 'RFC', domicilio: 'domicilio', correo_privacidad: 'correo para derechos ARCO' };
 
@@ -146,7 +146,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       <div className="franja-convenio">
         <span><strong>Convenio de registro electrónico:</strong> {firmados} de {convenios.convenios.length} firmados.
           <span className="tenue"> Es lo que acredita que el registro fue acordado (prueba plena).</span></span>
-        {porEnviar > 0 && <button className="boton-secundario" onClick={() => enviarConvenio()}>Enviar a {porEnviar} sin convenio</button>}
+        {porEnviar > 0 && <button className="boton-secundario" onClick={() => enviarConvenio()}>Preparar convenio para {porEnviar} sin convenio</button>}
       </div>
 
       <div className="tabla-scroll">
@@ -174,8 +174,8 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                         {c.motivo && <p className="objecion">“{c.motivo}”</p>}
                         <div>
                           {c.estado === 'pendiente' && <button className="enlace" onClick={() => recordarConvenio(c, e.nombre)}>Recordar</button>}
-                          {(c.estado === 'sin_enviar' || c.estado === 'rechazado') && e.telefono && (
-                            <button className="enlace" onClick={() => enviarConvenio([e.id])}>{c.estado === 'rechazado' ? 'Reenviar' : 'Enviar'}</button>
+                          {(c.estado === 'sin_enviar' || c.estado === 'rechazado') && (
+                            <button className="enlace" onClick={() => enviarConvenio([e.id])}>{c.estado === 'rechazado' ? 'Preparar de nuevo' : 'Preparar convenio'}</button>
                           )}
                           {c.estado !== 'firmado' && <button className="enlace" onClick={() => convenioEnTablet(e)}>Firmar convenio en tablet</button>}
                           {c.estado === 'pendiente' && <button className="enlace" onClick={() => setEnlace({ tipo: 'convenio', referencia: c.convenio_id, nombre: e.nombre })}>Enlace de firma</button>}
@@ -231,7 +231,7 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
         <label>Número de empleado
           <input required value={d.numero} onChange={set('numero')} disabled={!alta} placeholder="005" />
         </label>
-        <label>Teléfono (WhatsApp)
+        <label>Teléfono celular
           <input value={d.telefono} onChange={set('telefono')} inputMode="tel" placeholder="55 1234 5678" />
         </label>
       </div>
@@ -268,7 +268,7 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
       {alta && (
         <label className="casilla">
           <input type="checkbox" checked={d.enviar_convenio} onChange={(e) => setForm({ ...form, datos: { ...d, enviar_convenio: e.target.checked } })} />
-          Enviar el convenio y el aviso de privacidad por WhatsApp para que los firme
+          Dejar listos su convenio y aviso de privacidad para que los firme (en la tablet o en Mi checador)
         </label>
       )}
       {error && <p className="error">{error}</p>}

@@ -37,7 +37,7 @@ export const AVISO_INTEGRAL = {
       'Codiwork no usa herramientas de estadística ni de publicidad. Guarda en tu navegador lo necesario para funcionar: tu sesión, la configuración de la tablet, el dispositivo vinculado, las pantallas para abrir sin señal y, en trabajo de campo, los registros pendientes de enviar. Puedes borrarlos desde tu navegador, pero se cerrará tu sesión y se perderían los registros que aún no se envíen.',
     ]],
     ['6. Con quién se comparten', [
-      'Usamos proveedores que tratan datos por nuestra cuenta, como el alojamiento de la plataforma (Hostinger) y, cuando se habilite, mensajería por WhatsApp. Pueden operar fuera de México.',
+      'Usamos proveedores que tratan datos por nuestra cuenta, como el alojamiento de la plataforma (Hostinger). Pueden operar fuera de México.',
       'No transferimos tus datos a terceros que requieran tu consentimiento. Podemos entregarlos a autoridades competentes en los casos que la ley permite. Si esto cambiara, te lo informaremos antes y pediremos tu consentimiento cuando corresponda.',
     ]],
     ['7. Cómo limitar su uso o retirar tu consentimiento', [

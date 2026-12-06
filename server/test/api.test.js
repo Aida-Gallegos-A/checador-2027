@@ -243,7 +243,7 @@ test('convenio: se envía al dar de alta, se lee y se firma con código', async 
   assert.match(codigo_demo, /^\d{6}$/);
 
   const sinTel = await api('POST', '/rh/empleados', RH, { numero: '21', nombre: 'Sin Tel', modalidad: 'presencial' });
-  assert.equal(sinTel.body.convenio, null);
+  assert.ok(sinTel.body.convenio?.convenio_id, 'sin teléfono también queda listo (tablet o Mi checador)');
 
   let estado = (await api('GET', '/rh/convenios', RH)).body;
   assert.equal(estado.convenios.find((c) => c.empleado.id === alta.body.id).estado, 'pendiente');
@@ -266,7 +266,7 @@ test('convenio: se envía al dar de alta, se lee y se firma con código', async 
   assert.equal(estado.convenios.find((c) => c.empleado.id === alta.body.id).estado, 'firmado');
 
   const reenvio = await api('POST', '/rh/convenios/enviar', RH, { empleado_ids: [alta.body.id, sinTel.body.id] });
-  assert.deepEqual(reenvio.body.omitidos.map((o) => o.motivo).sort(), ['Sin teléfono', 'Ya firmó']);
+  assert.deepEqual(reenvio.body.omitidos.map((o) => o.motivo).sort(), ['Ya firmó']);
 
   // A Juan (sin convenio) se le envía con "enviar a pendientes"; un recordatorio cambia el código.
   await api('PATCH', '/rh/empleados/1', RH, { telefono: '5500000001' });

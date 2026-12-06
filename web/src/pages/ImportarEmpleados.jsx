@@ -95,7 +95,7 @@ export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
               <Chip activo={filtro === 'error'} onClick={() => setFiltro('error')} clase={previa.resumen.errores ? 'chip-error' : ''}>Con error {previa.resumen.errores}</Chip>
               <Chip activo={filtro === 'avisos'} onClick={() => setFiltro('avisos')}>Avisos {previa.filas.filter((f) => f.avisos.length).length}</Chip>
             </div>
-            {!previa.columnas.includes('telefono') && <p className="nota-alerta">El archivo no trae columna de teléfono: nadie podrá firmar por WhatsApp hasta que lo agregues.</p>}
+            {!previa.columnas.includes('telefono') && <p className="tenue">El archivo no trae columna de teléfono (es opcional).</p>}
             {previa.resumen.errores > 0 && (
               <p className="nota-alerta">Las {previa.resumen.errores} filas con error <strong>no se importarán</strong>. Corrígelas en tu Excel y vuelve a subirlo (las que ya existan solo se actualizan), o importa las demás ahora.</p>
             )}
@@ -127,7 +127,7 @@ export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
             {previa.resumen.crear > 0 && (
               <label className="casilla">
                 <input type="checkbox" checked={enviarConvenio} onChange={(e) => setEnviarConvenio(e.target.checked)} />
-                Enviar por WhatsApp el convenio y el aviso de privacidad a los {previa.resumen.crear} nuevos (los que tengan teléfono)
+                Dejar listos el convenio y el aviso de privacidad para que los {previa.resumen.crear} nuevos los firmen (en la tablet o en Mi checador)
               </label>
             )}
             {error && <p className="error">{error}</p>}
@@ -146,7 +146,7 @@ export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
               <strong>Importación terminada</strong>
               <p>{resultado.creados.length} dados de alta · {resultado.resumen.actualizar} actualizados
                 {resultado.resumen.errores > 0 && ` · ${resultado.resumen.errores} filas con error no se importaron`}</p>
-              {resultado.convenios_enviados > 0 && <p>Convenio enviado por WhatsApp a {resultado.convenios_enviados} trabajadores para su firma.</p>}
+              {resultado.convenios_enviados > 0 && <p>Convenio listo para firmar para {resultado.convenios_enviados} trabajadores.</p>}
             </div>
             {resultado.creados.length > 0 && (
               <>

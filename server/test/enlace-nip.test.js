@@ -71,8 +71,8 @@ test('enlace: solo la empresa antes del NIP, firma con NIP, una vez, y queda con
   const en = await api('POST', '/rh/enlaces', RH, { tipo: 'semana', referencia: resumenId });
   assert.equal(en.status, 201);
   assert.ok(en.body.url.startsWith('https://codiwork.test/e/'));
-  assert.ok(en.body.whatsapp_url.startsWith('https://wa.me/525512345678?text='), 'abre WhatsApp de RH con el texto');
-  assert.ok(decodeURIComponent(en.body.whatsapp_url).includes('NIP de firma'));
+  assert.ok(en.body.texto.includes('NIP de firma') && en.body.texto.includes(en.body.url), 'mensaje listo para copiar');
+  assert.ok(!('whatsapp_url' in en.body), 'sin WhatsApp');
   const dias = (new Date(en.body.expira) - Date.now()) / 86400000;
   assert.ok(dias > 6.9 && dias <= 7, 'vence en 7 días');
   const t = token(en.body.url);
@@ -101,10 +101,10 @@ test('enlace: solo la empresa antes del NIP, firma con NIP, una vez, y queda con
   assert.ok(ev.datos.hash_resumen);
   assert.equal((await api('POST', `/enlace/${t}/confirmar`, J, { nip: '204857', acepto: true })).status, 410, 'ya respondido: el enlace se cierra');
 
-  assert.equal((await api('POST', `/rh/enlaces/${en.body.enlace_id}/compartido`, RH, { medio: 'whatsapp' })).status, 201);
+  assert.equal((await api('POST', `/rh/enlaces/${en.body.enlace_id}/compartido`, RH, { medio: 'whatsapp' })).status, 400, 'solo copiado');
   assert.equal((await api('POST', `/rh/enlaces/${en.body.enlace_id}/compartido`, RH, { medio: 'copiado' })).status, 201);
   assert.equal((await api('POST', `/rh/enlaces/${en.body.enlace_id}/compartido`, RHB, { medio: 'copiado' })).status, 404, 'otra empresa no');
-  assert.deepEqual((await notas(juan.id, 'enlace_compartido')).map((n) => n.medio), ['whatsapp', 'copiado']);
+  assert.deepEqual((await notas(juan.id, 'enlace_compartido')).map((n) => n.medio), ['copiado']);
   assert.equal((await notas(juan.id, 'enlace_creado')).length, 1);
 });
 
@@ -114,7 +114,6 @@ test('5 NIP incorrectos bloquean 15 min y avisan a RH; 10 en total cancelan el e
   // Luis no pasa por la tablet: RH le da una clave temporal y él elige su NIP desde el enlace.
   const en = await api('POST', '/rh/enlaces', RH, { tipo: 'semana', referencia: resumenId });
   assert.equal(en.body.tiene_nip, false);
-  assert.equal(en.body.whatsapp_url, null, 'sin teléfono: solo copiar');
   const t = token(en.body.url);
   assert.equal((await api('GET', `/enlace/${t}`)).body.sin_nip, true);
   const sinNip = await api('POST', `/enlace/${t}/abrir`, J, { nip: '204857' });

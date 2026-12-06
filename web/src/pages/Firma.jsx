@@ -1,4 +1,4 @@
-// Página que abre el trabajador desde el enlace de WhatsApp: revisa cada día de su semana y la confirma u objeta.
+// Página que abre el trabajador desde su enlace: revisa cada día de su semana y la confirma u objeta.
 import { useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import DetalleSemana from '../components/DetalleSemana.jsx';
@@ -51,7 +51,7 @@ export default function Firma({ resumenId }) {
       {!r ? (
         <form className="formulario" onSubmit={ver}>
           <h1>Escribe tu código</h1>
-          <p className="tenue">Te llegó por WhatsApp junto con el enlace.</p>
+          <p className="tenue">Te lo dio RH junto con el enlace.</p>
           <input className="codigo" inputMode="numeric" maxLength={6} value={codigo}
             onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} autoFocus aria-label="Código de 6 dígitos" />
           {error && <p className="error">{error}</p>}

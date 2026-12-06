@@ -18,8 +18,8 @@ const COMO_FIRMO = (e) => (e.datos.canal === 'tablet'
   ? `en la tablet ${e.datos.centro ?? ''} con su PIN${e.datos.evidencia?.foto_sha256 ? ` y foto ${e.datos.evidencia.foto_sha256.slice(0, 12)}...` : ' (sin foto)'}`
   : e.datos.canal === 'enlace' ? `por enlace con su NIP de firma (IP ${e.datos.ip ?? '-'})`
   : `con código (IP ${e.datos.ip ?? '-'})`);
-const CANAL_AVISO = { push: 'notificación de Mi checador', correo: 'correo', whatsapp_oficial: 'WhatsApp', whatsapp_manual: 'WhatsApp de RH', tablet: 'tablet' };
-const canal = (c) => ({ whatsapp: 'WhatsApp', sms: 'SMS' }[c] ?? c ?? '-');
+const CANAL_AVISO = { push: 'notificación de Mi checador', correo: 'correo', whatsapp_oficial: 'mensaje', whatsapp_manual: 'mensaje de RH', tablet: 'tablet' };
+const canal = (c) => ({ whatsapp: 'mensaje', sms: 'SMS' }[c] ?? c ?? '-');
 const MODALIDAD = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido (oficina y a distancia, sin días fijos)' };
 const TIPO = { entrada: 'Entrada', salida_comida: 'Salida a comer', regreso_comida: 'Regreso de comer', salida: 'Salida' };
 const BANDERA = {

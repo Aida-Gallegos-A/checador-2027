@@ -197,7 +197,7 @@ function Activar({ onListo, error: errorInicial = null }) {
             <li>Listo: este celular queda vinculado. Ahí verás lo que tienes por firmar y, si trabajas a distancia, registrarás tu jornada.</li>
           </ol>
           <p className="tenue">El código sirve una sola vez y vence en 10 minutos. Si ya tenías otro celular vinculado, ese deja de funcionar.</p>
-          {conWhatsapp && <button type="button" className="enlace" onClick={() => setPaso('telefono')}>Activar con un código por WhatsApp</button>}
+          {conWhatsapp && <button type="button" className="enlace" onClick={() => setPaso('telefono')}>Activar con un código</button>}
           <p className="aviso-corto">Tu empresa es responsable de tus datos de jornada; verás su aviso al entrar. Sobre Codiwork: <a href="#/privacidad" target="_blank" rel="noreferrer">aviso de privacidad</a>.</p>
         </section>
       ) : paso === 'telefono' ? (
@@ -215,13 +215,13 @@ function Activar({ onListo, error: errorInicial = null }) {
           </label>
           {avisoDemo && <p className="nota-alerta">{avisoDemo}</p>}
           {error && <p className="error">{error}</p>}
-          <button className="boton" disabled={ocupado}>Enviarme un código por WhatsApp</button>
+          <button className="boton" disabled={ocupado}>Enviarme un código</button>
           <p className="aviso-corto">Tu celular se usa para verificar que trabajas en una empresa que usa Codiwork y vincular este dispositivo. Tu empresa es responsable de tus datos de jornada; verás su aviso al entrar. Sobre Codiwork: <a href="#/privacidad" target="_blank" rel="noreferrer">aviso de privacidad</a>.</p>
         </form>
       ) : (
         <form className="formulario" onSubmit={intentar(async () => onListo((await yo.confirmar(telefono, codigo)).token))}>
           <h1>Escribe tu código</h1>
-          <p className="tenue">Si tu número está registrado en tu empresa, te llegó un código por WhatsApp. Vence en 10 minutos.</p>
+          <p className="tenue">Si tu número está registrado en tu empresa, te llegó un código. Vence en 10 minutos.</p>
           {demo && <p className="nota-alerta">Modo demo: el código es <strong>{demo}</strong></p>}
           <input className="codigo" inputMode="numeric" maxLength={6} value={codigo} autoFocus aria-label="Código de 6 dígitos"
             onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ''))} />
