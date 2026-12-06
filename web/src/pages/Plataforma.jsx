@@ -46,7 +46,7 @@ function EntrarOAlta({ onEntrar }) {
   useEffect(() => { auth.estado().then((r) => setLista(r.plataforma_lista)).catch(() => setLista(true)); }, []);
 
   if (lista === null) return <main className="inicio"><p className="tenue">Cargando…</p></main>;
-  if (lista) return <Acceso titulo="Plataforma" onEntrar={onEntrar} />;
+  if (lista) return <Acceso titulo="Plataforma" plataforma onEntrar={onEntrar} />;
 
   async function enviar(e) {
     e.preventDefault();

@@ -1,4 +1,5 @@
 // Inicio de sesión con correo y contraseña (RH, administradores de cada empresa y la plataforma).
+import { createHash, randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { limitador } from '../lib/limitador.js';
@@ -10,6 +11,15 @@ import {
 import { codigoAltaPlataforma, hayUsuarioPlataforma } from './plataforma.js';
 
 const ERROR_ACCESO = 'Correo o contraseña incorrectos';
+const RECUPERAR_MS = 15 * 60 * 1000;
+const recuperaciones = new Map(); // correo → { usuarioId, hash, expira, intentos }
+const sha256 = (t) => createHash('sha256').update(t).digest('hex');
+/** 12 letras y números fáciles de copiar (sin 0/o, 1/l/i), en grupos de 4. */
+function codigoRecuperacion() {
+  const letras = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const t = Array.from(randomBytes(12), (b) => letras[b % letras.length]).join('');
+  return `${t.slice(0, 4)}-${t.slice(4, 8)}-${t.slice(8, 12)}`;
+}
 
 export function rutasAuth(db) {
   const r = Router();
@@ -62,6 +72,43 @@ export function rutasAuth(db) {
     }
     const token = await abrirSesion(db, u.id, req.ip);
     res.status(201).json({ token, usuario: publico(u) });
+  });
+
+  // ---------- Olvidé mi contraseña (solo el usuario de la plataforma) ----------
+  // Sin correo: el código se escribe en el registro del servidor, que solo ve quien administra el hosting.
+  // Un solo uso, 15 minutos, 5 intentos; vive en memoria (si el servidor se reinicia, se pide otro).
+  r.post('/recuperar/solicitar', async (req, res) => {
+    const correo = normalizarCorreo(req.body?.correo);
+    if (!correoValido(correo)) return res.status(400).json({ error: 'Escribe tu correo' });
+    if (!porIp(req.ip) || !porCorreo(correo)) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
+    const { rows: [u] } = await db.query(`SELECT id FROM usuarios WHERE correo = $1 AND rol = 'plataforma' AND activo`, [correo]);
+    if (u) {
+      const codigo = codigoRecuperacion();
+      recuperaciones.set(correo, { usuarioId: u.id, hash: sha256(`recuperar:${codigo.replace(/-/g, '')}`), expira: Date.now() + RECUPERAR_MS, intentos: 0 });
+      console.log(`[Recuperación de contraseña] Plataforma, ${correo}: código ${codigo} (vence en 15 minutos, un solo uso)`);
+    }
+    // Misma respuesta exista o no, para no revelar qué correos tienen usuario.
+    res.json({ ok: true });
+  });
+
+  r.post('/recuperar/confirmar', async (req, res) => {
+    const correo = normalizarCorreo(req.body?.correo);
+    const codigo = String(req.body?.codigo ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''); // con o sin guiones
+    const contrasena = String(req.body?.contrasena ?? '');
+    if (!porIp(req.ip)) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
+    const p = recuperaciones.get(correo);
+    if (!p || p.expira < Date.now()) { recuperaciones.delete(correo); return res.status(400).json({ error: 'El código venció o no existe. Pide otro.' }); }
+    if (!igualSeguro(sha256(`recuperar:${codigo}`), p.hash)) {
+      p.intentos += 1;
+      if (p.intentos >= 5) { recuperaciones.delete(correo); return res.status(400).json({ error: 'Demasiados intentos con ese código. Pide otro.' }); }
+      return res.status(403).json({ error: 'Código incorrecto' });
+    }
+    if (contrasena.length < CONTRASENA_MIN) return res.status(400).json({ error: `La contraseña debe tener al menos ${CONTRASENA_MIN} caracteres` });
+    recuperaciones.delete(correo);
+    await db.query(`UPDATE usuarios SET contrasena_hash = $1, debe_cambiar = false WHERE id = $2`, [await hashContrasena(contrasena), p.usuarioId]);
+    await db.query(`UPDATE sesiones SET revocada_en = now() WHERE usuario_id = $1 AND revocada_en IS NULL`, [p.usuarioId]);
+    console.log(`[Recuperación de contraseña] Plataforma, ${correo}: contraseña cambiada; se cerraron sus sesiones abiertas.`);
+    res.json({ ok: true });
   });
 
   r.use(requiereSesion(db, ['plataforma', 'admin', 'rh']));

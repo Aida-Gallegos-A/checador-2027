@@ -34,6 +34,8 @@ const rhHeaders = () => ({ authorization: `Bearer ${tokens.rh()}` });
 export const auth = {
   entrar: (correo, contrasena) => pedir('POST', '/auth/entrar', { body: { correo, contrasena } }),
   estado: () => pedir('GET', '/auth/estado'),
+  recuperarSolicitar: (correo) => pedir('POST', '/auth/recuperar/solicitar', { body: { correo } }),
+  recuperarConfirmar: (correo, codigo, contrasena) => pedir('POST', '/auth/recuperar/confirmar', { body: { correo, codigo, contrasena } }),
   altaPlataforma: (body) => pedir('POST', '/auth/plataforma-inicial', { body }),
   yo: () => pedir('GET', '/auth/yo', { headers: rhHeaders() }),
   salir: () => pedir('POST', '/auth/salir', { headers: rhHeaders() }),
