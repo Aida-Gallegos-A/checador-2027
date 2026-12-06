@@ -130,6 +130,17 @@ test('firmar en la app: ver con el celular, firmar con el NIP (canal app), bloqu
   assert.ok(ev.datos.dispositivo_id && ev.datos.hash_resumen);
   assert.deepEqual((await api('GET', '/yo/firmas', D)).body.pendientes, []);
 
+  // RH ve dónde respondió; la otra empresa no ve a Luis.
+  const fa = (await api('GET', `/rh/firmas?semana=${pasado}`, RH)).body.firmas.find((x) => x.empleado.id === luis.id);
+  assert.deepEqual([fa.estado, fa.canal], ['firmada', 'app']);
+  assert.ok(!(await api('GET', `/rh/firmas?semana=${pasado}`, RHB)).body.firmas.some((x) => x.empleado.id === luis.id), 'aislamiento');
+  // El expediente se genera con la firma en la app, la vinculación y el NIP; otra empresa no lo puede pedir.
+  const hoy = fechaLocal(new Date(), Z);
+  const pdf = await fetch(`${base}/rh/expediente.pdf?empleado_id=${luis.id}&desde=${pasado}&hasta=${hoy}`, { headers: RH });
+  assert.equal(pdf.status, 200);
+  if (process.env.GUARDAR_PDF) (await import('node:fs')).writeFileSync(process.env.GUARDAR_PDF, Buffer.from(await pdf.arrayBuffer()));
+  assert.equal((await fetch(`${base}/rh/expediente.pdf?empleado_id=${luis.id}&desde=${pasado}&hasta=${hoy}`, { headers: RHB })).status, 404);
+
   // Convenio en la app.
   const c = (await api('POST', `/rh/empleados/${luis.id}/convenio-tablet`, RH)).body.convenio_id;
   const docs = (await api('POST', '/yo/firmas/convenio', D, { convenio_id: c })).body.documentos;

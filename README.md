@@ -6,7 +6,7 @@ Registro electrónico de jornada **con evidencia legal**, para la reforma a la L
 que obliga a llevar el registro desde el 1 de enero de 2027 y baja la jornada de 48 a 40 h entre 2026 y 2030.
 
 No es "otro reloj checador": cada registro queda en una bitácora encadenada que no se puede editar,
-las correcciones se agregan encima sin borrar nada, y el trabajador firma su semana por WhatsApp.
+las correcciones se agregan encima sin borrar nada, y el trabajador confirma su semana en la tablet, en Mi checador o con un enlace protegido por su NIP.
 Eso es lo que convierte el registro en evidencia "acordada".
 
 ## Arranque rápido
@@ -28,7 +28,8 @@ Abre http://localhost:5173
 | Kiosco (tablet) | `#/kiosco` | PINs 1234 Juan · 5678 Ana · 4321 Pedro · 8765 María |
 | Panel de RH | `#/rh` | `rh@demo.mx` / `demo1234` |
 | Plataforma (alta de empresas) | `#/plataforma` | `PLATAFORMA_CORREO` / `PLATAFORMA_CONTRASENA` del `.env` |
-| Firma del trabajador | `#/firma/<id>` | el código aparece en el panel (modo demo) |
+| Mi checador (celular) | `#/mi` | se vincula con el QR que muestra RH en Empleados |
+| Enlace de firma | `#/e/<token>` | lo genera RH en Firmas semanales («Enlace de firma») |
 
 ## Varias empresas
 
@@ -59,13 +60,14 @@ cadena de evidencia.
 - Kiosco: PIN → nombre → foto; hora siempre del servidor; huella SHA-256 de la foto en la bitácora;
   banderas (sin foto, reloj de la tablet desfasado, secuencia irregular) en lugar de bloqueos.
 - Correcciones: se solicitan con motivo, se aprueban o rechazan una sola vez, el original se conserva.
-- Firmas semanales: resumen con código de 6 dígitos (solo se guarda su HMAC), confirmar u objetar,
-  recordatorios; todo queda en la bitácora.
+- Firmas semanales: solo semanas terminadas; el resumen guarda su huella y si los registros cambian después,
+  el resumen viejo ya no se puede firmar. Confirmar u objetar, recordatorios; todo queda en la bitácora.
+  RH ve en qué canal respondió cada quien (tablet, Mi checador o enlace).
 - Empleados: alta individual o **importación desde Excel/CSV** (plantilla descargable, vista previa con
   errores por fila antes de guardar, actualización por número de empleado, PINs generados en Excel),
   cambios, nuevo PIN y bajas; todo queda en la bitácora.
 - **Convenio de registro electrónico** + aviso de privacidad + política de jornada (modelos adaptados a la
-  modalidad): se envían por WhatsApp al alta, el trabajador los lee y firma con código; el texto exacto
+  modalidad): quedan listos al alta (aunque no haya teléfono), el trabajador los lee y firma; el texto exacto
   queda en la bitácora con su huella. Recordatorios y "tengo dudas".
 - **Expediente PDF para inspección STPS o demanda**: convenio firmado, semanas y su confirmación, cada
   registro con su evidencia (fotos verificadas contra su huella, GPS, IP), correcciones, constancias,
@@ -73,6 +75,21 @@ cadena de evidencia.
 - Panel: resumen con alertas, nómina en CSV, verificación de integridad y datos de la empresa.
 
 **Web** (`web/`, React + Vite): kiosco con cámara y cuenta regresiva, panel de RH y página de firma.
+
+## Firma y avisos (sin WhatsApp)
+
+Tres lugares para firmar, todos con el mismo registro en la bitácora (canal, método, versión y huella):
+
+- **Tablet**: al checar con su PIN se le muestra lo pendiente («Tengo algo por firmar»). Ahí mismo crea o cambia su NIP de firma.
+- **Mi checador** (`#/mi`, se instala como app): RH muestra un **QR** en Empleados → «Vincular celular» (un solo uso, 10 min,
+  un celular activo por persona; RH puede desvincularlo). El trabajador firma con su **NIP de firma** de 6 dígitos.
+- **Enlace de firma** (`/e/<token>`): RH lo genera y lo copia para compartirlo. Vence en 7 días; antes del NIP solo se ve el nombre
+  de la empresa. 5 NIP incorrectos bloquean 15 min y avisan a RH; 10 cancelan el enlace. Si no tiene NIP, RH le da una clave temporal.
+
+El NIP se guarda con scrypt (nunca en claro) y no se aceptan números obvios. **Avisos**: notificación al celular (Web Push) si el
+trabajador la activa en Mi checador; si no, se le muestra en la tablet al checar. Las llaves van en `VAPID_PUBLIC_KEY` /
+`VAPID_PRIVATE_KEY` (`npm run vapid -w server` las genera); `/api/salud` indica `notificaciones: true` cuando están cargadas.
+El código del WhatsApp oficial se conserva, apagado: la pantalla de Plataforma solo aparece compilando con `VITE_WHATSAPP=true`.
 
 ## Trabajo en campo
 
@@ -120,17 +137,16 @@ incluida la detección de una alteración directa en la base.
 - Cambiar `APP_SECRET`; definir `PLATAFORMA_CORREO` y `PLATAFORMA_CONTRASENA`; quitar `SIMULAR_ANIO` y `MODO_DEMO`.
   (`RH_TOKEN` y `EMPRESA_ID` ya no se usan.)
 - `STORAGE_DIR` → reemplazar `src/lib/almacen.js` por S3 o similar.
-- `src/lib/notificador.js` → conectar WhatsApp Business o Twilio.
+- `VAPID_PUBLIC_KEY` y `VAPID_PRIVATE_KEY` para las notificaciones; `APP_URL` con el dominio final (los QR y enlaces lo usan).
 
 ## Siguientes pasos
 
-1. Conectar WhatsApp Business o Twilio (hoy los mensajes se escriben en la consola).
+1. Avisos por correo (el botón está, deshabilitado).
 2. Campo: horarios de rondín con avisos de puntos omitidos; app nativa si se necesita enviar en segundo plano.
 3. Home office: iniciar/pausa/terminar web, desconexión documentada, expediente NOM-037.
 4. Rol de supervisor (ve solo a su equipo) y recuperación de contraseña por correo.
 5. Sello de tiempo externo (NOM-151) del hash diario de la cadena.
-6. Alta masiva de plantilla desde Excel y convenio firmado al alta.
-7. Ajustar reportes cuando la STPS publique sus disposiciones en el DOF.
+6. Ajustar reportes cuando la STPS publique sus disposiciones en el DOF.
 
 > Este software genera la mejor evidencia posible; no garantiza el resultado de un juicio.
 > Convenios, avisos de privacidad y estrategia probatoria deben revisarse con un abogado laboralista.

@@ -16,6 +16,8 @@ const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar', firmada_con_cambios: 'Firmada · hubo cambios', desactualizada: 'Pendiente · hubo cambios' };
 const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'No enviado', pendiente: 'Pendiente: se le muestra al checar' };
 const CANAL = { push: 'notificación', correo: 'correo', tablet: 'tablet' };
+/** Dónde respondió el trabajador (canal guardado en la firma u objeción). */
+const RESPONDIO = { tablet: 'Tablet', app: 'Mi checador', enlace: 'Enlace con NIP', enlace_codigo: 'Enlace con código' };
 
 export default function PanelRh() {
   const sesion = useSesion();
@@ -470,7 +472,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
       {error && <p className="error">{error}</p>}
       <div className="tabla-scroll">
         <table>
-          <thead><tr><th>Trabajador</th><th>Resumen</th><th>Estado</th><th>Recordatorios</th><th /></tr></thead>
+          <thead><tr><th>Trabajador</th><th>Resumen</th><th>Estado</th><th>Dónde respondió</th><th>Recordatorios</th><th /></tr></thead>
           <tbody>
             {d.firmas.map((f) => (
               <tr key={f.empleado.id}>
@@ -483,6 +485,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
                   {f.cambio && <p className="tenue">Sus registros cambiaron después del envío; la respuesta anterior se conserva. Envíale el actualizado.</p>}
                   {f.mensaje && <><br /><small className={f.mensaje.estado === 'fallido' ? 'texto-critico' : 'tenue'} title={f.mensaje.error ?? ''}>Aviso{f.mensaje.canal && f.mensaje.estado !== 'pendiente' ? ` por ${CANAL[f.mensaje.canal] ?? f.mensaje.canal}` : ''}: {MENSAJE[f.mensaje.estado] ?? f.mensaje.estado}</small></>}
                 </td>
+                <td>{f.canal ? (RESPONDIO[f.canal] ?? f.canal) : <span className="tenue">—</span>}</td>
                 <td>{f.recordatorios ?? 0}</td>
                 <td className="celda-acciones">
                   {f.estado === 'pendiente' && <button className="enlace" onClick={() => setEnlace({ tipo: 'semana', referencia: f.resumen_id, nombre: f.empleado.nombre })}>Enlace de firma</button>}

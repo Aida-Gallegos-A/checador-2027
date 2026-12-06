@@ -360,6 +360,7 @@ export async function estadoFirmas(db, empresaId, lunes) {
       estado: firma ? 'firmada' : objecion ? 'objetada' : 'pendiente',
       recordatorios: propias.filter((x) => x.clase === 'recordatorio').length,
       respondido_en: (firma ?? objecion)?.hora_servidor ?? null,
+      canal: (firma ?? objecion)?.datos.canal ?? null,
       objecion: objecion?.datos.motivo ?? null,
       reenvios: resumenes.filter((x) => x.empleado_id === empleadoId).length - 1,
     });

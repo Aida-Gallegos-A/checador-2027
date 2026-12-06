@@ -191,20 +191,20 @@ export async function sembrarDemo(db) {
   const rLuis = await enviarResumen('2468');
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: E, empleado_id: emp['2468'], clase: 'firma',
-    datos: { resumen_id: rLuis.id, semana: lunesPasado, hash_resumen: rLuis.datos.hash_resumen, metodo: 'codigo_whatsapp', demo: true },
+    datos: { resumen_id: rLuis.id, semana: lunesPasado, hash_resumen: rLuis.datos.hash_resumen, canal: 'app', metodo: 'nip', demo: true },
   }));
 
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: E, empleado_id: emp['1234'], clase: 'firma',
-    datos: { resumen_id: rJuan.id, semana: lunesPasado, hash_resumen: rJuan.datos.hash_resumen, metodo: 'codigo_whatsapp', demo: true },
+    datos: { resumen_id: rJuan.id, semana: lunesPasado, hash_resumen: rJuan.datos.hash_resumen, canal: 'tablet', metodo: 'pin_tablet', centro: 'Recepción', demo: true },
   }));
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: E, empleado_id: emp['8765'], clase: 'objecion',
-    datos: { resumen_id: rMaria.id, semana: lunesPasado, hash_resumen: rMaria.datos.hash_resumen, motivo: 'El jueves mi jefe me llamó a las 7:30 pm por un reporte urgente; fue casi una hora más.', demo: true },
+    datos: { resumen_id: rMaria.id, semana: lunesPasado, hash_resumen: rMaria.datos.hash_resumen, motivo: 'El jueves mi jefe me llamó a las 7:30 pm por un reporte urgente; fue casi una hora más.', canal: 'enlace', demo: true },
   }));
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: E, empleado_id: emp['4321'], clase: 'recordatorio',
-    datos: { resumen_id: rPedro.id, numero: 1, codigo_sal: 'demo', codigo_hash: hashCodigo('demo', '000000'), canal: 'whatsapp' },
+    datos: { resumen_id: rPedro.id, numero: 1, codigo_sal: 'demo', codigo_hash: hashCodigo('demo', '000000'), canal: 'push' },
   }));
 
   const { rows: [{ total }] } = await db.query(`SELECT count(*)::int AS total FROM bitacora`);
