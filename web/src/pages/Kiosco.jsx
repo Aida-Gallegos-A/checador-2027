@@ -73,12 +73,8 @@ export default function Kiosco() {
   async function abrirFirma(valor) {
     setError(null);
     try {
+      // Aunque no tenga nada pendiente, entra: ahí crea o cambia su NIP de firma.
       const r = await kiosco.pendientes(valor);
-      if (!r.pendientes.length) {
-        reiniciar(); setError(`${r.empleado.nombre}, no tienes nada por firmar.`);
-        setTimeout(() => setError(null), 5000); // que el nombre no se quede a la vista
-        return;
-      }
       setEmpleado(r.empleado); setFirma(r.pendientes); setPaso('firma');
     } catch (e) {
       setPin('');

@@ -6,6 +6,7 @@ import { rutasRh } from './routes/rh.js';
 import { rutasFirmas } from './routes/firmas.js';
 import { rutasConvenios } from './routes/convenios.js';
 import { rutasYo } from './routes/yo.js';
+import { rutasEnlace } from './routes/enlace.js';
 import { rutasAuth } from './routes/auth.js';
 import { rutasPlataforma } from './routes/plataforma.js';
 import { rutasExterna } from './routes/externa.js';
@@ -30,11 +31,17 @@ export function crearApp(db) {
     const m = /^([fc])(\d+)-(\d{6})$/.exec(req.params.s);
     res.set('Cache-Control', 'no-store').redirect(m ? `/#/${m[1] === 'f' ? 'firma' : 'convenio'}/${m[2]}?c=${m[3]}` : '/');
   });
+  // Enlace de firma con NIP: el token va en el fragmento (#) para que no quede en registros de servidores intermedios.
+  app.get('/e/:t', (req, res) => {
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
+    res.redirect(/^[A-Za-z0-9_-]{20,40}$/.test(req.params.t) ? `/#/e/${req.params.t}` : '/');
+  });
   app.use('/api/kiosco', rutasKiosco(db));
   app.use('/api/rh', rutasRh(db));
   app.use('/api/firmas', rutasFirmas(db));
   app.use('/api/convenios', rutasConvenios(db));
   app.use('/api/yo', rutasYo(db));
+  app.use('/api/enlace', rutasEnlace(db));
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 

@@ -79,6 +79,7 @@ export const kiosco = {
   convenio: (pin, convenio_id) => pedirK('/kiosco/convenio/ver', { pin, convenio_id }),
   firmarConvenio: (pin, convenio_id, aceptados, foto) => pedirK('/kiosco/convenio/firmar', { pin, convenio_id, aceptados, foto }),
   dudasConvenio: (pin, convenio_id, motivo) => pedirK('/kiosco/convenio/dudas', { pin, convenio_id, motivo }),
+  nip: (pin, nip) => pedirK('/kiosco/nip', { pin, nip }),
 };
 function pedirK(ruta, body) { return pedir('POST', ruta, { body, headers: { 'x-kiosco-token': tokens.kiosco() } }); }
 
@@ -123,6 +124,9 @@ export const rh = {
   convenios: () => pedir('GET', '/rh/convenios', { headers: rhHeaders() }),
   enviarConvenios: (body = {}) => pedir('POST', '/rh/convenios/enviar', { body, headers: rhHeaders() }),
   recordarConvenio: (id) => pedir('POST', `/rh/convenios/${id}/recordar`, { headers: rhHeaders() }),
+  crearEnlace: (tipo, referencia) => pedir('POST', '/rh/enlaces', { body: { tipo, referencia }, headers: rhHeaders() }),
+  enlaceCompartido: (id, medio) => pedir('POST', `/rh/enlaces/${id}/compartido`, { body: { medio }, headers: rhHeaders() }),
+  restablecerNip: (id) => pedir('POST', `/rh/empleados/${id}/nip`, { headers: rhHeaders() }),
   convenioTablet: (id) => pedir('POST', `/rh/empleados/${id}/convenio-tablet`, { headers: rhHeaders() }),
   /** Descarga el expediente PDF y devuelve su huella SHA-256. */
   async expediente({ empleado_id, desde, hasta, generado_por }) {
@@ -160,6 +164,17 @@ export const convenios = {
   ver: (id, codigo) => pedir('POST', `/convenios/${id}/ver`, { body: { codigo } }),
   firmar: (id, codigo) => pedir('POST', `/convenios/${id}/firmar`, { body: { codigo, acepto: true } }),
   rechazar: (id, codigo, motivo) => pedir('POST', `/convenios/${id}/rechazar`, { body: { codigo, motivo } }),
+};
+
+/** Enlace de firma con NIP (público). Cada acción lleva el NIP. */
+export const enlace = {
+  info: (t) => pedir('GET', `/enlace/${t}`),
+  abrir: (t, nip) => pedir('POST', `/enlace/${t}/abrir`, { body: { nip } }),
+  confirmar: (t, nip) => pedir('POST', `/enlace/${t}/confirmar`, { body: { nip, acepto: true } }),
+  objetar: (t, nip, motivo) => pedir('POST', `/enlace/${t}/objetar`, { body: { nip, motivo } }),
+  firmarConvenio: (t, nip, aceptados) => pedir('POST', `/enlace/${t}/firmar-convenio`, { body: { nip, aceptados } }),
+  dudas: (t, nip, motivo) => pedir('POST', `/enlace/${t}/dudas`, { body: { nip, motivo } }),
+  crearNip: (t, clave, nip) => pedir('POST', `/enlace/${t}/crear-nip`, { body: { clave, nip } }),
 };
 
 export const firmas = {

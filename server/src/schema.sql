@@ -298,3 +298,40 @@ DROP TRIGGER IF EXISTS trg_bitacora_inmutable ON bitacora;
 CREATE TRIGGER trg_bitacora_inmutable
   BEFORE UPDATE OR DELETE ON bitacora
   FOR EACH ROW EXECUTE FUNCTION bitacora_inmutable();
+
+-- ---------- Firma por enlace con NIP (fase 3) ----------
+-- NIP de firma de 6 dígitos que elige el trabajador (en la tablet, o con una clave temporal que da RH).
+-- Solo se guarda su derivación scrypt con sal; RH nunca lo ve y solo puede restablecerlo.
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS nip_hash text;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS nip_sal text;
+
+-- Clave temporal de un solo uso para crear el NIP cuando el trabajador no pasa por la tablet.
+CREATE TABLE IF NOT EXISTS claves_nip (
+  id           serial PRIMARY KEY,
+  empresa_id   int NOT NULL REFERENCES empresas(id),
+  empleado_id  int NOT NULL REFERENCES empleados(id),
+  clave_hash   text NOT NULL,
+  expira       timestamptz NOT NULL,
+  intentos     int NOT NULL DEFAULT 0,
+  usado_en     timestamptz,
+  creado_en    timestamptz NOT NULL DEFAULT now()
+);
+
+-- Enlace de firma: un token al azar (solo su hash), 7 días de vigencia, ligado a un resumen o convenio.
+-- 5 NIP incorrectos seguidos lo bloquean 15 min; 10 en total lo invalidan.
+CREATE TABLE IF NOT EXISTS enlaces_firma (
+  id                serial PRIMARY KEY,
+  empresa_id        int NOT NULL REFERENCES empresas(id),
+  empleado_id       int NOT NULL REFERENCES empleados(id),
+  tipo              text NOT NULL CHECK (tipo IN ('semana', 'convenio')),
+  referencia        int NOT NULL,
+  token_hash        text NOT NULL UNIQUE,
+  expira            timestamptz NOT NULL,
+  fallos_seguidos   int NOT NULL DEFAULT 0,
+  fallos_total      int NOT NULL DEFAULT 0,
+  bloqueado_hasta   timestamptz,
+  invalidado_en     timestamptz,
+  motivo_invalidado text,
+  creado_en         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS enlaces_firma_referencia ON enlaces_firma (empresa_id, referencia);

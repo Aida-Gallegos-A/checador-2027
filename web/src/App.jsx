@@ -3,6 +3,7 @@ import Kiosco from './pages/Kiosco.jsx';
 import PanelRh from './pages/PanelRh.jsx';
 import Firma from './pages/Firma.jsx';
 import Convenio from './pages/Convenio.jsx';
+import FirmaEnlace from './pages/FirmaEnlace.jsx';
 import MiChecador from './pages/MiChecador.jsx';
 import Plataforma from './pages/Plataforma.jsx';
 import Marca from './components/Marca.jsx';
@@ -25,6 +26,8 @@ export default function App() {
   if (ruta.startsWith('/mi')) return <MiChecador />;
   if (ruta.startsWith('/privacidad')) return <Privacidad />;
   if (ruta.startsWith('/plataforma')) return <Plataforma />;
+  const enl = /^\/e\/([A-Za-z0-9_-]{20,40})/.exec(ruta);
+  if (enl) return <FirmaEnlace token={enl[1]} />;
   const firma = /^\/firma\/(\d+)/.exec(ruta);
   if (firma) return <Firma resumenId={Number(firma[1])} />;
   const convenio = /^\/convenio\/(\d+)/.exec(ruta);

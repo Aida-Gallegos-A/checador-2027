@@ -11,6 +11,8 @@ import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normali
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
 import { VERSION_DOCUMENTOS, VERSIONES_CAMPO_VIGENTES } from '../documentos/convenio.js';
 import { generarExpediente } from '../expediente.js';
+import { alertasEnlaces, crearEnlace, restablecerNip } from '../lib/enlaces.js';
+import { convenioDe, resumenDe } from '../lib/firmar.js';
 import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
 import {
@@ -76,6 +78,7 @@ export function rutasRh(db) {
     }));
 
     const alertas = [
+      ...(await alertasEnlaces(db, req.empresa.id)),
       ...filas.flatMap((f) => f.alertas.map((a) => ({ ...a, empleado_id: f.empleado.id }))),
       ...filas.flatMap((f) => alertasNom037(f.empleado, f.remoto)),
       ...semanas.map((s) => [s.empleado, comidasPorRevisar(s.jornadas).length]).filter(([, n]) => n > 0).map(([e, n]) => ({
@@ -116,7 +119,7 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
 
   r.get('/empleados', async (req, res) => {
@@ -509,6 +512,54 @@ export function rutasRh(db) {
     if (previo?.estado === 'pendiente' && previo.version === VERSION_DOCUMENTOS && previo.modalidad === e.modalidad) return res.json({ convenio_id: previo.convenio_id, nuevo: false });
     const r2 = await enviarConvenio(db, req.empresa, e, { enviadoPor: req.usuario.nombre });
     res.status(201).json({ convenio_id: r2.convenio_id, nuevo: true });
+  });
+
+  // NIP de firma: RH no lo ve. Restablecer lo borra y da una clave temporal (una vez) para que la persona elija otro.
+  r.post('/empleados/:id/nip', async (req, res) => {
+    const x = await restablecerNip(db, req.empresa.id, Number(req.params.id), req.usuario.nombre);
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    res.status(201).json(x);
+  });
+
+  // Enlace de firma (7 días, se abre con el NIP). RH lo comparte desde su propio WhatsApp o lo copia.
+  r.post('/enlaces', async (req, res) => {
+    const tipo = req.body?.tipo;
+    const referencia = Number(req.body?.referencia);
+    if (!['semana', 'convenio'].includes(tipo) || !Number.isInteger(referencia)) return res.status(400).json({ error: 'tipo y referencia son obligatorios' });
+    const { rows: [b] } = await db.query(
+      `SELECT empleado_id FROM bitacora WHERE id = $1 AND empresa_id = $2 AND clase = $3`,
+      [referencia, req.empresa.id, tipo === 'semana' ? 'resumen_enviado' : 'convenio_enviado'],
+    );
+    if (!b) return res.status(404).json({ error: 'No encontrado' });
+    const ref = { empresaId: req.empresa.id, empleadoId: b.empleado_id };
+    const d = tipo === 'semana' ? await resumenDe(db, { ...ref, resumenId: referencia }) : await convenioDe(db, { ...ref, convenioId: referencia });
+    if (d.error) return res.status(d.status).json({ error: d.error });
+    const { rows: [e] } = await db.query(`SELECT nombre, telefono, nip_hash IS NOT NULL AS tiene_nip FROM empleados WHERE id = $1 AND empresa_id = $2 AND activo`, [b.empleado_id, req.empresa.id]);
+    if (!e) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const enl = await crearEnlace(db, { ...ref, tipo, referencia, registradoPor: req.usuario.nombre });
+    const vence = new Date(enl.expira).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: req.empresa.zona_horaria });
+    const que = tipo === 'semana'
+      ? `tu semana del ${fmtFecha(d.resumen.datos.semana)} al ${fmtFecha(sumarDias(d.resumen.datos.semana, 6))} está lista para revisar y firmar`
+      : 'tu convenio de registro de jornada está listo para leer y firmar';
+    const texto = `Hola ${e.nombre.split(' ')[0]}, ${que} (${req.empresa.nombre}): ${enl.url}\nÁbrelo con tu NIP de firma. Vence el ${vence}.`;
+    const tel = String(e.telefono ?? '').replace(/\D/g, '');
+    res.status(201).json({
+      enlace_id: enl.id, url: enl.url, expira: enl.expira, texto, tiene_nip: e.tiene_nip, empleado: e.nombre,
+      whatsapp_url: tel ? `https://wa.me/${tel.length === 10 ? `52${tel}` : tel}?text=${encodeURIComponent(texto)}` : null,
+    });
+  });
+
+  // Cada vez que RH comparte el enlace queda constancia (por WhatsApp desde su teléfono, o copiado).
+  r.post('/enlaces/:id/compartido', async (req, res) => {
+    const medio = req.body?.medio;
+    if (!['whatsapp', 'copiado'].includes(medio)) return res.status(400).json({ error: 'Medio inválido' });
+    const { rows: [e] } = await db.query(`SELECT id, empleado_id, referencia FROM enlaces_firma WHERE id = $1 AND empresa_id = $2`, [Number(req.params.id), req.empresa.id]);
+    if (!e) return res.status(404).json({ error: 'Enlace no encontrado' });
+    await db.transaction((tx) => agregarEvento(tx, {
+      empresa_id: req.empresa.id, empleado_id: e.empleado_id, clase: 'nota',
+      datos: { asunto: 'enlace_compartido', enlace_id: e.id, referencia: e.referencia, medio, registrado_por: req.usuario.nombre },
+    }));
+    res.status(201).json({ ok: true });
   });
 
   r.post('/convenios/:id/recordar', async (req, res) => {

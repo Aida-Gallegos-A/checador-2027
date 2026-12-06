@@ -1,6 +1,7 @@
 // Panel de RH: resumen con alertas, correcciones, firmas semanales e integridad/nómina.
 import { useCallback, useEffect, useState } from 'react';
 import Marca from '../components/Marca.jsx';
+import CompartirEnlace from '../components/CompartirEnlace.jsx';
 import Empleados from './Empleados.jsx';
 import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
@@ -427,6 +428,7 @@ function Correcciones({ version, onCambio, onAviso }) {
 
 function Firmas({ semana, version, onCambio, onAviso }) {
   const [d, setD] = useState(null);
+  const [enlace, setEnlace] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => { rh.firmas(semana).then(setD).catch((e) => setError(e.message)); }, [semana, version]);
 
@@ -462,7 +464,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
     <>
       {d.terminada ? (
         <div className="acciones">
-          <button className="boton" onClick={() => enviar()}>Enviar resúmenes por WhatsApp</button>
+          <button className="boton" onClick={() => enviar()}>Generar resúmenes para firmar</button>
         </div>
       ) : <p className="nota-alerta">Esta semana aún no termina. Los resúmenes se envían a partir del lunes siguiente, con la semana completa.</p>}
       {error && <p className="error">{error}</p>}
@@ -482,7 +484,8 @@ function Firmas({ semana, version, onCambio, onAviso }) {
                   {f.mensaje && <><br /><small className={f.mensaje.estado === 'fallido' ? 'texto-critico' : 'tenue'} title={f.mensaje.error ?? ''}>Aviso{f.mensaje.canal && f.mensaje.estado !== 'pendiente' ? ` por ${CANAL[f.mensaje.canal] ?? f.mensaje.canal}` : ''}: {MENSAJE[f.mensaje.estado] ?? f.mensaje.estado}</small></>}
                 </td>
                 <td>{f.recordatorios ?? 0}</td>
-                <td>
+                <td className="celda-acciones">
+                  {f.estado === 'pendiente' && <button className="enlace" onClick={() => setEnlace({ tipo: 'semana', referencia: f.resumen_id, nombre: f.empleado.nombre })}>Enlace de firma</button>}
                   {f.estado === 'pendiente' && <button className="enlace" onClick={() => recordar(f)}>Recordar</button>}
                   {f.estado === 'objetada' && <button className="enlace" onClick={() => enviar(f.empleado.id)}>Reenviar corregido</button>}
                   {d.terminada && f.estado === 'sin_enviar' && <button className="enlace" onClick={() => enviar(f.empleado.id)}>Enviar</button>}
@@ -493,7 +496,9 @@ function Firmas({ semana, version, onCambio, onAviso }) {
           </tbody>
         </table>
       </div>
-      <p className="tenue">Si el trabajador objeta, corrige sus registros (por ejemplo, agrega la hora extra que le pidieron) y reenvía el resumen.
+      {enlace && <CompartirEnlace {...enlace} onCerrar={() => { setEnlace(null); onCambio(); }} />}
+      <p className="tenue">Lo pendiente se le muestra al trabajador en la tablet cuando checa; si no pasa por la tablet, mándale un «Enlace de firma».
+        Si el trabajador objeta, corrige sus registros (por ejemplo, agrega la hora extra que le pidieron) y reenvía el resumen.
         Cada envío, recordatorio y respuesta queda en la bitácora.</p>
     </>
   );

@@ -25,6 +25,32 @@ export default function KioscoFirma({ pin, empleado, pendientes: iniciales, alSa
   const [mensaje, setMensaje] = useState(null);
   const [error, setError] = useState(null);
   const caja = useRef(null);
+  const [nipNuevo, setNipNuevo] = useState('');
+  const [nip2, setNip2] = useState('');
+  const [tieneNip, setTieneNip] = useState(Boolean(empleado.tiene_nip));
+
+  // NIP de firma: se teclea dos veces y se guarda con el PIN con el que entró.
+  async function teclearNip(x) {
+    if (paso === 'nip1') {
+      const n = nipNuevo + x;
+      if (n.length > 6) return;
+      setNipNuevo(n);
+      if (n.length === 6) { setNip2(''); setPaso('nip2'); }
+      return;
+    }
+    const n = nip2 + x;
+    if (n.length > 6) return;
+    setNip2(n);
+    if (n.length < 6) return;
+    if (n !== nipNuevo) { setError('No coinciden. Vuelve a elegirlo.'); setNipNuevo(''); setNip2(''); setPaso('nip1'); return; }
+    setPaso('enviando'); setError(null);
+    try {
+      await kiosco.nip(pin, n);
+      setTieneNip(true); setNipNuevo(''); setNip2('');
+      setMensaje('Tu NIP de firma quedó guardado'); setPaso('hecho');
+      setTimeout(() => setPaso('lista'), 3000);
+    } catch (e) { setError(e.message); setNipNuevo(''); setNip2(''); setPaso('nip1'); }
+  }
 
   // Inactividad: cualquier toque reinicia la cuenta.
   const salir = useRef(alSalir);
@@ -91,13 +117,21 @@ export default function KioscoFirma({ pin, empleado, pendientes: iniciales, alSa
 
       {paso === 'lista' && (
         <>
-          <h1>Tienes por firmar</h1>
-          <ul className="kiosco-pendientes">
-            {pendientes.map((p) => (
-              <li key={`${p.tipo}${p.id}`}><span>{nombreDe(p)}</span><button className="boton boton-grande" onClick={() => abrir(p)}>Revisar y firmar</button></li>
-            ))}
-          </ul>
-          <button className="boton-secundario boton-grande" onClick={async () => { try { await kiosco.posponer(pin); } catch { /* se registra al siguiente */ } salir.current(); }}>Más tarde</button>
+          <h1>{pendientes.length ? 'Tienes por firmar' : 'No tienes nada por firmar'}</h1>
+          {pendientes.length > 0 && (
+            <ul className="kiosco-pendientes">
+              {pendientes.map((p) => (
+                <li key={`${p.tipo}${p.id}`}><span>{nombreDe(p)}</span><button className="boton boton-grande" onClick={() => abrir(p)}>Revisar y firmar</button></li>
+              ))}
+            </ul>
+          )}
+          <div className="acciones">
+            {pendientes.length > 0
+              ? <button className="boton-secundario boton-grande" onClick={async () => { try { await kiosco.posponer(pin); } catch { /* se registra al siguiente */ } salir.current(); }}>Más tarde</button>
+              : <button className="boton-secundario boton-grande" onClick={() => salir.current()}>Salir</button>}
+            <button className="boton-secundario boton-grande" onClick={() => { setNipNuevo(''); setError(null); setPaso('nip1'); }}>{tieneNip ? 'Cambiar mi NIP de firma' : 'Crear mi NIP de firma'}</button>
+          </div>
+          {!tieneNip && <p className="tenue">Con tu NIP de firma puedes firmar desde tu celular cuando RH te mande un enlace.</p>}
         </>
       )}
 
@@ -172,6 +206,20 @@ export default function KioscoFirma({ pin, empleado, pendientes: iniciales, alSa
             <button type="button" className="boton-secundario boton-grande" onClick={() => setPaso(actual.tipo === 'semana' ? 'semana' : 'convenio')}>Volver</button>
           </div>
         </form>
+      )}
+
+      {(paso === 'nip1' || paso === 'nip2') && (
+        <>
+          <h1>{paso === 'nip1' ? 'Elige tu NIP de firma (6 números)' : 'Escríbelo otra vez'}</h1>
+          <p className="tenue">Solo tú lo sabes; RH no lo ve. No uses tu fecha de nacimiento ni números seguidos.</p>
+          <div className="pin-puntos">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={i < (paso === 'nip1' ? nipNuevo : nip2).length ? 'lleno' : ''} />)}</div>
+          <div className="teclado">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((x) => <button key={x} onClick={() => teclearNip(x)}>{x}</button>)}
+            <button className="tecla-sec" onClick={() => setPaso('lista')}>Cancelar</button>
+            <button onClick={() => teclearNip('0')}>0</button>
+            <button className="tecla-sec" onClick={() => (paso === 'nip1' ? setNipNuevo(nipNuevo.slice(0, -1)) : setNip2(nip2.slice(0, -1)))}>Borrar</button>
+          </div>
+        </>
       )}
 
       {paso === 'enviando' && <h1>Guardando…</h1>}

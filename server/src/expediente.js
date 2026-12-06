@@ -16,6 +16,7 @@ const MARGEN = 50;
 /** Cómo se identificó al firmar: tablet con PIN y foto, o enlace con código. */
 const COMO_FIRMO = (e) => (e.datos.canal === 'tablet'
   ? `en la tablet ${e.datos.centro ?? ''} con su PIN${e.datos.evidencia?.foto_sha256 ? ` y foto ${e.datos.evidencia.foto_sha256.slice(0, 12)}...` : ' (sin foto)'}`
+  : e.datos.canal === 'enlace' ? `por enlace con su NIP de firma (IP ${e.datos.ip ?? '-'})`
   : `con código (IP ${e.datos.ip ?? '-'})`);
 const CANAL_AVISO = { push: 'notificación de Mi checador', correo: 'correo', whatsapp_oficial: 'WhatsApp', whatsapp_manual: 'WhatsApp de RH', tablet: 'tablet' };
 const canal = (c) => ({ whatsapp: 'WhatsApp', sms: 'SMS' }[c] ?? c ?? '-');
@@ -376,13 +377,13 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     resumen_enviado: (e) => `Resumen semana ${fechaCorta(e.datos.semana)} generado${e.datos.canal ? ` y enviado por ${canal(e.datos.canal)}` : ''}: ${e.datos.resumen?.ordinarias} h ord., ${e.datos.resumen?.extra_dobles} dobles, ${e.datos.resumen?.extra_triples} triples`,
     recordatorio: (e) => (e.datos.convenio_id ? `Recordatorio ${e.datos.numero} del convenio` : `Recordatorio ${e.datos.numero} del resumen semanal (evento ${e.datos.resumen_id})`),
     firma: (e) => `Confirmó su semana del ${fechaCorta(e.datos.semana)} ${COMO_FIRMO(e)}`,
-    objecion: (e) => `Objetó su semana del ${fechaCorta(e.datos.semana)}${e.datos.canal === 'tablet' ? ` en la tablet ${e.datos.centro ?? ''}` : ''}: "${e.datos.motivo}"`,
+    objecion: (e) => `Objetó su semana del ${fechaCorta(e.datos.semana)}${e.datos.canal === 'tablet' ? ` en la tablet ${e.datos.centro ?? ''}` : e.datos.canal === 'enlace' ? ' por enlace con su NIP' : ''}: "${e.datos.motivo}"`,
     convenio_enviado: (e) => `Convenio versión ${e.datos.version} enviado al ${e.datos.telefono ?? '-'}`,
     convenio_firmado: (e) => `Firmó el convenio ${COMO_FIRMO(e)}`,
     convenio_rechazado: (e) => `No aceptó el convenio: "${e.datos.motivo}"`,
     correccion_solicitada: (e) => `Solicitud de corrección #${e.id} por ${e.datos.solicitado_por}`,
     correccion_rechazada: (e) => `Corrección #${e.datos.correccion_id} rechazada por ${e.datos.decidido_por}`,
-    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_mostrado: `Se le mostró en la tablet: ${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'} por firmar`, aviso_pospuesto: `Eligió firmar más tarde (${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'})`, aviso_enviado: `Aviso "${e.datos.evento}": ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
+    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_mostrado: `Se le mostró en la tablet: ${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'} por firmar`, nip_creado: `Creó su NIP de firma (${e.datos.canal === 'tablet' ? 'en la tablet con su PIN' : 'con clave temporal de RH'})`, nip_cambiado: 'Cambió su NIP de firma en la tablet', nip_restablecido: `RH (${e.datos.registrado_por}) restableció su NIP de firma`, enlace_creado: `Enlace de firma generado por ${e.datos.registrado_por} (vence ${fechaCorta(String(e.datos.expira).slice(0, 10))})`, enlace_compartido: `${e.datos.registrado_por} compartió el enlace de firma (${e.datos.medio === 'whatsapp' ? 'WhatsApp desde su teléfono' : 'copiado'})`, enlace_bloqueado: `Enlace de firma bloqueado ${e.datos.minutos} min por NIP incorrectos`, enlace_cancelado: 'Enlace de firma cancelado por 10 NIP incorrectos', aviso_pospuesto: `Eligió firmar más tarde (${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'})`, aviso_enviado: `Aviso "${e.datos.evento}": ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
   };
   const constancias = [...new Map([...eventos, ...convEventos].map((e) => [e.id, e])).values()]
     .filter((e) => DESCR[e.clase] && e.clase !== 'checada' && e.clase !== 'correccion_aprobada')

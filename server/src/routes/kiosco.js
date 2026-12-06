@@ -6,6 +6,7 @@ import { hashToken, indicePin } from '../lib/seguridad.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { convenioDe, firmarConvenio, firmarSemana, objetarSemana, pendientesDe, resumenDe, resumenVigente } from '../lib/firmar.js';
 import { avisoPrivacidad } from '../documentos/convenio.js';
+import { guardarNip } from '../lib/enlaces.js';
 import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js';
 import {
   instanteLocal, obtenerEmpresa, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
@@ -153,7 +154,17 @@ export function rutasKiosco(db) {
   r.post('/pendientes', async (req, res) => {
     const emp = await buscarPorPin(req, res);
     if (!emp) return;
-    res.json({ empleado: { nombre: emp.nombre, foto: !emp.sin_evidencia }, pendientes: await pendientesDe(db, req.centro.empresa_id, emp.id) });
+    const { rows: [n] } = await db.query(`SELECT nip_hash IS NOT NULL AS tiene FROM empleados WHERE id = $1`, [emp.id]);
+    res.json({ empleado: { nombre: emp.nombre, foto: !emp.sin_evidencia, tiene_nip: n.tiene }, pendientes: await pendientesDe(db, req.centro.empresa_id, emp.id) });
+  });
+
+  // Crear o cambiar el NIP de firma (para firmar desde un enlace). Se identifica con su PIN en la tablet de su empresa.
+  r.post('/nip', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const x = await guardarNip(db, { id: emp.id, empresa_id: req.centro.empresa_id }, req.body?.nip, { canal: 'tablet', centro_id: req.centro.id, centro: req.centro.nombre });
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    res.status(201).json({ ok: true });
   });
 
   r.post('/posponer', async (req, res) => {

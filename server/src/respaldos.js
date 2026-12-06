@@ -30,7 +30,7 @@ const TABLAS = {
 };
 const CON_ID = ['empresas', 'centros', 'empleados', 'sitios', 'puntos_ronda', 'usuarios', 'dispositivos', 'pagos', 'bitacora'];
 // Lo que sirve para entrar al sistema no sale en la copia del cliente.
-const CREDENCIALES = { centros: ['token_kiosco_hash'], empleados: ['pin_indice'], usuarios: ['contrasena_hash'], dispositivos: ['token_hash'] };
+const CREDENCIALES = { centros: ['token_kiosco_hash'], empleados: ['pin_indice', 'nip_hash', 'nip_sal'], usuarios: ['contrasena_hash'], dispositivos: ['token_hash'] };
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const dirFotos = () => path.join(dirAlmacen(), 'fotos');
@@ -254,6 +254,8 @@ export async function eliminarEmpresa(db, empresaId, { por }) {
     await tx.query(`DELETE FROM mensajes WHERE empresa_id = $1`, [empresaId]);
     await tx.query(`DELETE FROM sesiones WHERE usuario_id IN (SELECT id FROM usuarios WHERE empresa_id = $1)`, [empresaId]);
     await tx.query(`DELETE FROM activaciones WHERE empleado_id IN (SELECT id FROM empleados WHERE empresa_id = $1)`, [empresaId]);
+    await tx.query(`DELETE FROM enlaces_firma WHERE empresa_id = $1`, [empresaId]);
+    await tx.query(`DELETE FROM claves_nip WHERE empresa_id = $1`, [empresaId]);
     for (const [t, filtro] of Object.entries(TABLAS).reverse()) await tx.query(`DELETE FROM ${t} t WHERE ${filtro}`, [empresaId]);
     const { rows: [b] } = await tx.query(
       `INSERT INTO bajas_empresa (empresa_id, nombre, rfc, eventos, empleados, ultimo_hash, eliminado_por, archivos_pendientes)

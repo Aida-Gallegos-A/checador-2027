@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { MODALIDADES, rh } from '../api.js';
 import ImportarEmpleados from './ImportarEmpleados.jsx';
+import CompartirEnlace from '../components/CompartirEnlace.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
 const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', pin: '', enviar_convenio: true };
@@ -18,6 +19,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
   const [verBajas, setVerBajas] = useState(false);
   const [error, setError] = useState(null);
   const [convenios, setConvenios] = useState(null);
+  const [enlace, setEnlace] = useState(null);
 
   const cargar = () => Promise.all([rh.empleados(), rh.convenios()])
     .then(([l, c]) => { setLista(l); setConvenios(c); })
@@ -49,6 +51,16 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
     try {
       const r = await rh.nuevoPin(emp.id);
       onAviso(<span>Nuevo PIN de {emp.nombre}: <strong className="pin-grande">{r.pin}</strong> (anótalo: no se vuelve a mostrar).</span>);
+    } catch (err) { setError(err.message); }
+  }
+
+  async function restablecerNip(emp) {
+    if (!confirm(`¿Restablecer el NIP de firma de ${emp.nombre}? El actual deja de servir y se genera una clave temporal para que elija uno nuevo.`)) return;
+    try {
+      const r = await rh.restablecerNip(emp.id);
+      await cargar();
+      onAviso(<span>Clave temporal de {emp.nombre}: <strong className="clave-temporal">{r.clave}</strong> (entrégasela en persona; vale 72 horas y una sola vez).
+        Con ella elige su nuevo NIP al abrir su enlace de firma. También puede crearlo en la tablet con su PIN. Tú no verás su NIP.</span>);
     } catch (err) { setError(err.message); }
   }
 
@@ -128,7 +140,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
 
       <div className="tabla-scroll">
         <table>
-          <thead><tr><th>No.</th><th>Nombre</th><th>Modalidad</th><th>Jornada</th><th>WhatsApp</th><th>Convenio</th><th /></tr></thead>
+          <thead><tr><th>No.</th><th>Nombre</th><th>Modalidad</th><th>Jornada</th><th>Teléfono</th><th>NIP de firma</th><th>Convenio</th><th /></tr></thead>
           <tbody>
             {visibles.map((e) => (
               <tr key={e.id} className={e.activo ? '' : 'fila-baja'}>
@@ -136,7 +148,8 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                 <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}<br /><span className="tenue">{e.puesto}</span></td>
                 <td>{MODALIDADES[e.modalidad]}</td>
                 <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}</td>
-                <td>{e.telefono ?? <span className="texto-critico">Falta</span>}</td>
+                <td>{e.telefono ?? <span className="tenue">—</span>}</td>
+                <td>{e.activo && (e.tiene_nip ? 'Creado' : <span className="tenue">Sin crear</span>)}</td>
                 <td>
                   {e.activo && (() => {
                     const c = conv.get(e.id) ?? { estado: 'sin_enviar' };
@@ -151,6 +164,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                             <button className="enlace" onClick={() => enviarConvenio([e.id])}>{c.estado === 'rechazado' ? 'Reenviar' : 'Enviar'}</button>
                           )}
                           {c.estado !== 'firmado' && <button className="enlace" onClick={() => convenioEnTablet(e)}>Firmar convenio en tablet</button>}
+                          {c.estado === 'pendiente' && <button className="enlace" onClick={() => setEnlace({ tipo: 'convenio', referencia: c.convenio_id, nombre: e.nombre })}>Enlace de firma</button>}
                         </div>
                       </>
                     );
@@ -159,6 +173,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                 <td className="celda-acciones">
                   {e.activo && <button className="enlace" onClick={() => { setError(null); setForm({ modo: 'editar', datos: { ...e, puesto: e.puesto ?? '', telefono: e.telefono ?? '' } }); }}>Editar</button>}
                   {e.activo && <button className="enlace" onClick={() => cambiarPin(e)}>Nuevo PIN</button>}
+                  {e.activo && <button className="enlace" onClick={() => restablecerNip(e)}>Restablecer NIP</button>}
                   <button className="enlace" onClick={() => cambiarActivo(e)}>{e.activo ? 'Dar de baja' : 'Reactivar'}</button>
                 </td>
               </tr>
@@ -167,6 +182,8 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
         </table>
       </div>
       <p className="tenue">El convenio y la semana se pueden firmar en la tablet con el PIN y foto. El teléfono sirve para enviarle un enlace cuando no pasa por la tablet.</p>
+
+      {enlace && <CompartirEnlace {...enlace} onCerrar={() => { setEnlace(null); cargar(); }} />}
 
       {importando && (
         <ImportarEmpleados empresa={empresa} onCerrar={() => setImportando(false)} onImportado={() => { cargar(); onCambio(); }} />
