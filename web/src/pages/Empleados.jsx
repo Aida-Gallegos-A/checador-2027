@@ -145,7 +145,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       )}
       <div className="franja-convenio">
         <span><strong>Convenio de registro electrónico:</strong> {firmados} de {convenios.convenios.length} firmados.
-          <span className="tenue"> Es lo que acredita que el registro fue acordado (prueba plena).</span></span>
+          <span className="tenue"> Es la constancia de que el trabajador aceptó el registro electrónico de su jornada.</span></span>
         {porEnviar > 0 && <button className="boton-secundario" onClick={() => enviarConvenio()}>Preparar convenio para {porEnviar} sin convenio</button>}
       </div>
 

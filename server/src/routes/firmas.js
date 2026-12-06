@@ -1,5 +1,5 @@
 // Firma semanal del trabajador: confirma u objeta su resumen con el código que le llegó por WhatsApp.
-// Esta firma es lo que acredita que el registro fue "acordado" (prueba plena en la reforma).
+// Esta firma es la constancia de que el trabajador aceptó el registro electrónico de su jornada.
 import { Router } from 'express';
 import { crearValidador } from '../lib/codigos.js';
 import { resumenParaFirmar } from '../servicios.js';
