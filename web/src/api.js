@@ -126,6 +126,8 @@ export const rh = {
   recordarConvenio: (id) => pedir('POST', `/rh/convenios/${id}/recordar`, { headers: rhHeaders() }),
   crearEnlace: (tipo, referencia) => pedir('POST', '/rh/enlaces', { body: { tipo, referencia }, headers: rhHeaders() }),
   enlaceCompartido: (id, medio) => pedir('POST', `/rh/enlaces/${id}/compartido`, { body: { medio }, headers: rhHeaders() }),
+  vincularCelular: (id) => pedir('POST', `/rh/empleados/${id}/vincular`, { headers: rhHeaders() }),
+  desvincularCelular: (id) => pedir('POST', `/rh/empleados/${id}/desvincular`, { headers: rhHeaders() }),
   restablecerNip: (id) => pedir('POST', `/rh/empleados/${id}/nip`, { headers: rhHeaders() }),
   convenioTablet: (id) => pedir('POST', `/rh/empleados/${id}/convenio-tablet`, { headers: rhHeaders() }),
   /** Descarga el expediente PDF y devuelve su huella SHA-256. */
@@ -158,6 +160,20 @@ export const yo = {
   aviso: () => pedir('GET', '/yo/aviso', { headers: yoHeaders() }),
   registros: () => pedir('GET', '/yo/registros', { headers: yoHeaders() }),
   correccion: (body) => pedir('POST', '/yo/correccion', { body, headers: yoHeaders() }),
+  opciones: () => pedir('GET', '/yo/opciones'),
+  vincular: (token) => pedir('POST', '/yo/vincular', { body: { token } }),
+  // Firmar en la app: se ve con el dispositivo vinculado y se firma con el NIP.
+  firmas: () => pedir('GET', '/yo/firmas', { headers: yoHeaders() }),
+  semana: (resumen_id) => pedir('POST', '/yo/firmas/semana', { body: { resumen_id }, headers: yoHeaders() }),
+  confirmarSemana: (resumen_id, nip) => pedir('POST', '/yo/firmas/semana/confirmar', { body: { resumen_id, nip, acepto: true }, headers: yoHeaders() }),
+  objetarSemana: (resumen_id, motivo) => pedir('POST', '/yo/firmas/semana/objetar', { body: { resumen_id, motivo }, headers: yoHeaders() }),
+  convenio: (convenio_id) => pedir('POST', '/yo/firmas/convenio', { body: { convenio_id }, headers: yoHeaders() }),
+  firmarConvenio: (convenio_id, nip, aceptados) => pedir('POST', '/yo/firmas/convenio/firmar', { body: { convenio_id, nip, aceptados }, headers: yoHeaders() }),
+  dudasConvenio: (convenio_id, motivo) => pedir('POST', '/yo/firmas/convenio/dudas', { body: { convenio_id, motivo }, headers: yoHeaders() }),
+  nip: (actual, nip) => pedir('POST', '/yo/nip', { body: { actual, nip }, headers: yoHeaders() }),
+  push: () => pedir('GET', '/yo/push', { headers: yoHeaders() }),
+  suscribir: (suscripcion) => pedir('POST', '/yo/push', { body: { suscripcion }, headers: yoHeaders() }),
+  desuscribir: () => pedir('DELETE', '/yo/push', { headers: yoHeaders() }),
 };
 
 export const convenios = {

@@ -436,3 +436,19 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .compartir-botones > * { min-height: 48px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .clave-temporal { font-size: 2rem; letter-spacing: 0.2em; font-weight: 800; }
 .texto-ok { color: var(--acento); font-weight: 600; }
+
+/* ---------- Mi checador como app (fase 4) ---------- */
+.qr-vincular { width: min(300px, 80vw); margin: 0.5rem auto; background: #fff; padding: 12px; border-radius: 12px; }
+.qr-vincular svg { display: block; width: 100%; height: auto; }
+.pasos-qr { text-align: left; display: grid; gap: 0.6rem; padding-left: 1.25rem; margin: 0; }
+.mi-porfirmar { display: grid; gap: 0.6rem; text-align: left; }
+.mi-porfirmar.con-pendientes { border: 2px solid var(--acento); }
+.mi-pendientes { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
+.mi-pendientes li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.mi-pendientes .boton, .mi-notificaciones .boton, .mi-instalar .boton { min-height: 48px; }
+.mi-porfirmar .enlace, .mi-notificaciones .enlace { min-height: 44px; text-align: left; }
+.mi-firma { display: grid; gap: 0.75rem; text-align: left; width: 100%; }
+.mi-firma .acciones { flex-wrap: wrap; }
+.mi-notificaciones, .mi-instalar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; text-align: left; }
+.mi-instalar ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.3rem; }
+.mi-instalar { flex-direction: column; align-items: stretch; }

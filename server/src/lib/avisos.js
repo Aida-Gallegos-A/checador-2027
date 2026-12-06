@@ -4,6 +4,8 @@
 // Ningún aviso falla hacia afuera: un aviso que no sale nunca deshace un registro ni una firma.
 import { agregarEvento } from './cadena.js';
 import { configuracion, enviarPlantilla } from './whatsapp.js';
+import { enviarPush, pushConfigurado, suscripcionesDe } from './push.js';
+import { urlApp } from './url.js';
 
 export const EVENTOS = {
   convenio_por_firmar: { titulo: 'Convenio por firmar', bitacora: true, tablet: true },
@@ -22,8 +24,13 @@ const enmascarar = (t) => (t ? `…${String(t).slice(-4)}` : null);
  * Se exportan para poder sustituirlos en las pruebas.
  */
 export const canales = {
-  // Fase 4: notificaciones de Mi checador. Mientras no existan suscripciones, no está disponible.
-  push: { disponible: async () => false, enviar: async () => ({ ok: false, error: 'Sin implementar' }) },
+  // Notificaciones de Mi checador: solo si hay llaves VAPID y el trabajador aceptó notificaciones en su celular.
+  push: {
+    async disponible(db, ctx) {
+      return pushConfigurado() && (await suscripcionesDe(db, ctx.empresaId, ctx.empleado.id)).length > 0;
+    },
+    enviar: (db, ctx) => enviarPush(db, { empresaId: ctx.empresaId, empleadoId: ctx.empleado.id, titulo: ctx.texto.titulo, cuerpo: ctx.texto.cuerpo, url: `${urlApp()}/#/mi` }), // siempre abre la app: ahí ve y firma lo pendiente
+  },
   // Pospuesto: correo. El espacio queda listo para agregarlo sin tocar el resto.
   correo: { disponible: async () => false, enviar: async () => ({ ok: false, error: 'Sin configurar' }) },
   whatsapp_oficial: {

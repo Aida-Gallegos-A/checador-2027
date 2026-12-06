@@ -8,12 +8,15 @@
     "dev": "node --watch-path=src --env-file-if-exists=.env src/index.js",
     "start": "node --env-file-if-exists=.env src/index.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
+    "vapid": "node scripts/vapid.js",
     "test": "node --test test/"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17",
     "express": "^5.1.0",
     "pdfkit": "0.20.2",
-    "pg": "^8.13.1"
+    "pg": "^8.13.1",
+    "qrcode": "^1.5.4",
+    "web-push": "^4.0.0"
   }
 }

@@ -1,5 +1,6 @@
 // Panel de RH: resumen con alertas, correcciones, firmas semanales, integridad y nómina.
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
+import QRCode from 'qrcode';
 import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
 import { comidasPorRevisar, fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
@@ -124,7 +125,11 @@ export function rutasRh(db) {
 
   r.get('/empleados', async (req, res) => {
     const { rows } = await db.query(
-      `SELECT ${COLUMNAS_EMP} FROM empleados WHERE empresa_id = $1 ORDER BY activo DESC, nombre`,
+      `SELECT ${COLUMNAS_EMP},
+              (SELECT json_build_object('descripcion', d.descripcion, 'desde', d.creado_en, 'notificaciones', d.push_suscripcion IS NOT NULL)
+                 FROM dispositivos d WHERE d.empleado_id = empleados.id AND d.empresa_id = empleados.empresa_id AND d.revocado_en IS NULL
+                ORDER BY d.id DESC LIMIT 1) AS celular
+         FROM empleados WHERE empresa_id = $1 ORDER BY activo DESC, nombre`,
       [req.empresa.id],
     );
     res.json(rows);
@@ -512,6 +517,36 @@ export function rutasRh(db) {
     if (previo?.estado === 'pendiente' && previo.version === VERSION_DOCUMENTOS && previo.modalidad === e.modalidad) return res.json({ convenio_id: previo.convenio_id, nuevo: false });
     const r2 = await enviarConvenio(db, req.empresa, e, { enviadoPor: req.usuario.nombre });
     res.status(201).json({ convenio_id: r2.convenio_id, nuevo: true });
+  });
+
+  // Vincular el celular del trabajador: RH muestra un QR en persona (un solo uso, 10 min). Al usarlo, su celular anterior se desvincula.
+  r.post('/empleados/:id/vincular', async (req, res) => {
+    const { rows: [e] } = await db.query(`SELECT id, nombre FROM empleados WHERE id = $1 AND empresa_id = $2 AND activo`, [Number(req.params.id), req.empresa.id]);
+    if (!e) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const token = randomBytes(18).toString('base64url');
+    const expira = new Date(Date.now() + 10 * 60_000);
+    await db.transaction(async (tx) => {
+      await tx.query(`UPDATE vinculaciones_qr SET usado_en = now() WHERE empleado_id = $1 AND empresa_id = $2 AND usado_en IS NULL`, [e.id, req.empresa.id]);
+      await tx.query(`INSERT INTO vinculaciones_qr (empresa_id, empleado_id, token_hash, expira, creado_por) VALUES ($1, $2, $3, $4, $5)`,
+        [req.empresa.id, e.id, sha256(`qr:${token}`), expira, req.usuario.nombre]);
+      await agregarEvento(tx, { empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota', datos: { asunto: 'vinculacion_qr_creada', expira, registrado_por: req.usuario.nombre } });
+    });
+    const url = `${urlApp()}/v/${token}`;
+    res.status(201).json({ url, expira, qr: await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) });
+  });
+
+  // RH desvincula el celular (perdido, cambio de equipo, baja…). Queda en la bitácora.
+  r.post('/empleados/:id/desvincular', async (req, res) => {
+    const { rows: [e] } = await db.query(`SELECT id FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(req.params.id), req.empresa.id]);
+    if (!e) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const n = await db.transaction(async (tx) => {
+      const { rows } = await tx.query(`UPDATE dispositivos SET revocado_en = now() WHERE empleado_id = $1 AND empresa_id = $2 AND revocado_en IS NULL RETURNING id`, [e.id, req.empresa.id]);
+      for (const d of rows) {
+        await agregarEvento(tx, { empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota', datos: { asunto: 'dispositivo_desvinculado', dispositivo_id: d.id, por: 'rh', registrado_por: req.usuario.nombre } });
+      }
+      return rows.length;
+    });
+    res.json({ desvinculados: n });
   });
 
   // NIP de firma: RH no lo ve. Restablecer lo borra y da una clave temporal (una vez) para que la persona elija otro.

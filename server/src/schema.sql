@@ -335,3 +335,22 @@ CREATE TABLE IF NOT EXISTS enlaces_firma (
   creado_en         timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS enlaces_firma_referencia ON enlaces_firma (empresa_id, referencia);
+
+-- ---------- Mi checador como app: QR, firma en la app y notificaciones (fase 4) ----------
+-- RH muestra un QR (un solo uso, 10 min) que el trabajador escanea para vincular su celular.
+CREATE TABLE IF NOT EXISTS vinculaciones_qr (
+  id           serial PRIMARY KEY,
+  empresa_id   int NOT NULL REFERENCES empresas(id),
+  empleado_id  int NOT NULL REFERENCES empleados(id),
+  token_hash   text NOT NULL UNIQUE,
+  expira       timestamptz NOT NULL,
+  usado_en     timestamptz,
+  creado_por   text,
+  creado_en    timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS metodo text;
+-- Suscripción Web Push del navegador (endpoint y llaves públicas del dispositivo).
+ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS push_suscripcion jsonb;
+-- NIP de firma desde la app: 5 incorrectos seguidos bloquean 15 min ese dispositivo.
+ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS nip_fallos int NOT NULL DEFAULT 0;
+ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS nip_bloqueado_hasta timestamptz;

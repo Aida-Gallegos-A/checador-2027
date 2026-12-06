@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { MODALIDADES, rh } from '../api.js';
 import ImportarEmpleados from './ImportarEmpleados.jsx';
 import CompartirEnlace from '../components/CompartirEnlace.jsx';
+import VincularCelular from '../components/VincularCelular.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
 const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', pin: '', enviar_convenio: true };
@@ -20,6 +21,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
   const [error, setError] = useState(null);
   const [convenios, setConvenios] = useState(null);
   const [enlace, setEnlace] = useState(null);
+  const [vincular, setVincular] = useState(null);
 
   const cargar = () => Promise.all([rh.empleados(), rh.convenios()])
     .then(([l, c]) => { setLista(l); setConvenios(c); })
@@ -51,6 +53,15 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
     try {
       const r = await rh.nuevoPin(emp.id);
       onAviso(<span>Nuevo PIN de {emp.nombre}: <strong className="pin-grande">{r.pin}</strong> (anótalo: no se vuelve a mostrar).</span>);
+    } catch (err) { setError(err.message); }
+  }
+
+  async function desvincularCelular(emp) {
+    if (!confirm(`¿Desvincular el celular de ${emp.nombre} (${emp.celular.descripcion})? Dejará de recibir avisos y no podrá firmar ni registrar desde ahí hasta que lo vincules de nuevo.`)) return;
+    try {
+      await rh.desvincularCelular(emp.id);
+      await cargar();
+      onAviso(`Celular de ${emp.nombre} desvinculado. Quedó en la bitácora.`);
     } catch (err) { setError(err.message); }
   }
 
@@ -140,7 +151,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
 
       <div className="tabla-scroll">
         <table>
-          <thead><tr><th>No.</th><th>Nombre</th><th>Modalidad</th><th>Jornada</th><th>Teléfono</th><th>NIP de firma</th><th>Convenio</th><th /></tr></thead>
+          <thead><tr><th>No.</th><th>Nombre</th><th>Modalidad</th><th>Jornada</th><th>Teléfono</th><th>Celular y NIP</th><th>Convenio</th><th /></tr></thead>
           <tbody>
             {visibles.map((e) => (
               <tr key={e.id} className={e.activo ? '' : 'fila-baja'}>
@@ -149,7 +160,10 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                 <td>{MODALIDADES[e.modalidad]}</td>
                 <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}</td>
                 <td>{e.telefono ?? <span className="tenue">—</span>}</td>
-                <td>{e.activo && (e.tiene_nip ? 'Creado' : <span className="tenue">Sin crear</span>)}</td>
+                <td>{e.activo && <>
+                  {e.celular ? <span title={`Vinculado el ${new Date(e.celular.desde).toLocaleDateString('es-MX')}`}>{e.celular.descripcion}{e.celular.notificaciones ? ' · avisos' : ''}</span> : <span className="tenue">Sin celular</span>}
+                  <br /><small className={e.tiene_nip ? '' : 'tenue'}>NIP {e.tiene_nip ? 'creado' : 'sin crear'}</small>
+                </>}</td>
                 <td>
                   {e.activo && (() => {
                     const c = conv.get(e.id) ?? { estado: 'sin_enviar' };
@@ -174,6 +188,8 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                   {e.activo && <button className="enlace" onClick={() => { setError(null); setForm({ modo: 'editar', datos: { ...e, puesto: e.puesto ?? '', telefono: e.telefono ?? '' } }); }}>Editar</button>}
                   {e.activo && <button className="enlace" onClick={() => cambiarPin(e)}>Nuevo PIN</button>}
                   {e.activo && <button className="enlace" onClick={() => restablecerNip(e)}>Restablecer NIP</button>}
+                  {e.activo && <button className="enlace" onClick={() => setVincular(e)}>{e.celular ? 'Cambiar celular' : 'Vincular celular'}</button>}
+                  {e.celular && <button className="enlace" onClick={() => desvincularCelular(e)}>Desvincular celular</button>}
                   <button className="enlace" onClick={() => cambiarActivo(e)}>{e.activo ? 'Dar de baja' : 'Reactivar'}</button>
                 </td>
               </tr>
@@ -183,6 +199,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       </div>
       <p className="tenue">El convenio y la semana se pueden firmar en la tablet con el PIN y foto. El teléfono sirve para enviarle un enlace cuando no pasa por la tablet.</p>
 
+      {vincular && <VincularCelular empleado={vincular} onCerrar={() => { setVincular(null); cargar(); }} />}
       {enlace && <CompartirEnlace {...enlace} onCerrar={() => { setEnlace(null); cargar(); }} />}
 
       {importando && (

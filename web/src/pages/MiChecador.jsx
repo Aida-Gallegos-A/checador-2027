@@ -1,5 +1,6 @@
 // "Mi checador": el trabajador registra desde su celular o computadora cuando no está en la oficina.
-// Se vincula una vez con su celular y un código por WhatsApp. Se guarda IP y dispositivo, nunca su ubicación.
+// Se vincula una vez escaneando el QR que le muestra RH. Se guarda IP y dispositivo, nunca su ubicación.
+// También es donde firma su semana y su convenio (con su NIP) y recibe avisos.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
@@ -8,6 +9,7 @@ import {
 } from '../api.js';
 import { listar } from '../cola.js';
 import MiCampo, { SIGUIENTES, useCola } from './MiCampo.jsx';
+import { Instalar, Notificaciones, PorFirmar } from './MiApp.jsx';
 
 // Último estado conocido (solo campo), para poder registrar sin señal aunque se cierre la app.
 const COPIA = 'checador.estado_campo';
@@ -138,20 +140,40 @@ function MisRegistros({ version }) {
   );
 }
 
+const qrDeUrl = () => /[?&]vincular=([A-Za-z0-9_-]{20,40})/.exec(location.hash)?.[1] ?? null;
+
 export default function MiChecador() {
   const [vinculado, setVinculado] = useState(() => Boolean(tokens.dispositivo()));
+  const [qr] = useState(qrDeUrl);
+  const [vinculando, setVinculando] = useState(Boolean(qr));
+  const [errorQr, setErrorQr] = useState(null);
+
+  // Abrió el enlace del QR de RH: se vincula este celular (si había otro, ese se desvincula).
+  useEffect(() => {
+    if (!qr) return;
+    history.replaceState(null, '', `${location.pathname}#/mi`);
+    yo.vincular(qr)
+      .then((r) => { tokens.setDispositivo(r.token); setVinculado(true); })
+      .catch((e) => setErrorQr(e.message))
+      .finally(() => setVinculando(false));
+  }, [qr]);
+
+  if (vinculando) return <main className="inicio mi"><Marca grande /><p>Vinculando tu celular…</p></main>;
+  if (errorQr && !vinculado) return <Activar error={errorQr} onListo={(token) => { tokens.setDispositivo(token); setVinculado(true); }} />;
   return vinculado
     ? <Checador onDesvincular={() => { tokens.setDispositivo(''); setVinculado(false); }} />
     : <Activar onListo={(token) => { tokens.setDispositivo(token); setVinculado(true); }} />;
 }
 
-function Activar({ onListo }) {
-  const [paso, setPaso] = useState('telefono');
+function Activar({ onListo, error: errorInicial = null }) {
+  const [paso, setPaso] = useState('qr');
+  const [conWhatsapp, setConWhatsapp] = useState(false);
+  useEffect(() => { yo.opciones().then((o) => setConWhatsapp(o.whatsapp)).catch(() => {}); }, []);
   const [telefono, setTelefono] = useState('');
   const [codigo, setCodigo] = useState('');
   const [demo, setDemo] = useState(null);
   const [avisoDemo, setAvisoDemo] = useState(null);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(errorInicial);
   const [ocupado, setOcupado] = useState(false);
 
   const intentar = (fn) => async (e) => {
@@ -165,7 +187,20 @@ function Activar({ onListo }) {
     <main className="inicio mi">
       <Marca grande />
       <p className="sobretitulo">Mi checador</p>
-      {paso === 'telefono' ? (
+      {paso === 'qr' ? (
+        <section className="formulario">
+          <h1>Activa Mi checador</h1>
+          {error && <p className="error">{error}</p>}
+          <ol className="pasos-qr">
+            <li>Pide a Recursos Humanos que te muestre tu <strong>código QR</strong> en su pantalla.</li>
+            <li>Ábrelo con la <strong>cámara de tu celular</strong> (apunta al código y toca el enlace que aparece).</li>
+            <li>Listo: este celular queda vinculado. Ahí verás lo que tienes por firmar y, si trabajas a distancia, registrarás tu jornada.</li>
+          </ol>
+          <p className="tenue">El código sirve una sola vez y vence en 10 minutos. Si ya tenías otro celular vinculado, ese deja de funcionar.</p>
+          {conWhatsapp && <button type="button" className="enlace" onClick={() => setPaso('telefono')}>Activar con un código por WhatsApp</button>}
+          <p className="aviso-corto">Tu empresa es responsable de tus datos de jornada; verás su aviso al entrar. Sobre Codiwork: <a href="#/privacidad" target="_blank" rel="noreferrer">aviso de privacidad</a>.</p>
+        </section>
+      ) : paso === 'telefono' ? (
         <form className="formulario" onSubmit={intentar(async () => {
           const r = await yo.solicitar(telefono);
           if (r.demo_aviso) { setAvisoDemo(r.demo_aviso); return; }
@@ -208,6 +243,7 @@ function Checador({ onDesvincular }) {
   const [confirmacion, setConfirmacion] = useState(null);
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [firmando, setFirmando] = useState(false);
   const alDesvincular = useRef(onDesvincular);
   alDesvincular.current = onDesvincular;
 
@@ -257,7 +293,7 @@ function Checador({ onDesvincular }) {
       alert('Hay registros guardados en este teléfono que aún no se envían. Conéctate y espera a que se envíen antes de desvincularlo.');
       return;
     }
-    if (!confirm('¿Desvincular este dispositivo? Para volver a usarlo tendrás que activarlo con un código.')) return;
+    if (!confirm('¿Desvincular este dispositivo? Para volver a usarlo, RH tendrá que mostrarte un código QR nuevo.')) return;
     try { await yo.salir(); } catch { /* si ya no estaba vinculado, igual se limpia */ }
     guardarCopia(null);
     onDesvincular();
@@ -302,6 +338,9 @@ function Checador({ onDesvincular }) {
 
       {sinSenal && <p className="nota-alerta">Sin señal. Puedes registrar: se guarda en tu teléfono y se envía al reconectar.</p>}
 
+      {!sinSenal && <PorFirmar onAbierto={setFirmando} />}
+      {!firmando && <>
+
       <section className={`tarjeta mi-estado mi-${estado}`}>
         <strong>{ESTADO.titulo}</strong>
         <span className="tenue">{ESTADO.detalle}</span>
@@ -327,7 +366,7 @@ function Checador({ onDesvincular }) {
       {d.campo ? (
         <MiCampo d={d} permitidos={permitidos} cola={cola} enviar={enviar} recargar={recargar} />
       ) : !d.puede_remoto ? (
-        <p className="nota-alerta">Tu registro es en el kiosco de tu centro de trabajo. Si algunos días trabajas desde casa, pide a RH que te cambie a modalidad híbrida.</p>
+        <p className="tenue">Tu entrada y salida se registran en la tablet de tu centro de trabajo. Aquí ves tus horas y firmas lo que tengas pendiente.</p>
       ) : (
         <section className="mi-acciones">
           {necesitaLugar && (
@@ -356,6 +395,9 @@ function Checador({ onDesvincular }) {
 
       <MisRegistros version={d.ultima?.hora} />
 
+      {!sinSenal && <Notificaciones />}
+      <Instalar />
+
       <AvisoEmpresa empresa={`${d.empresa}${d.domicilio ? `, ${d.domicilio},` : ''}`} cargar={yo.aviso}
         resumen={d.campo ? 'Se usan tu nombre, hora, dispositivo e IP y, al iniciar, terminar o registrar visitas, tu selfie o ubicación, para llevar tu jornada.' : 'Se usan tu nombre, hora, dispositivo e IP para llevar tu jornada; nunca la ubicación de tu domicilio.'} />
 
@@ -363,6 +405,7 @@ function Checador({ onDesvincular }) {
         <span className="tenue">{d.empleado.nombre} · {d.dispositivo}</span>
         <button className="enlace" onClick={desvincular}>Desvincular este dispositivo</button>
       </footer>
+      </>}
     </main>
   );
 }

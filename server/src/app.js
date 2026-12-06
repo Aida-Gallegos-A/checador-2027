@@ -36,6 +36,11 @@ export function crearApp(db) {
     res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
     res.redirect(/^[A-Za-z0-9_-]{20,40}$/.test(req.params.t) ? `/#/e/${req.params.t}` : '/');
   });
+  // QR de vinculación de Mi checador.
+  app.get('/v/:t', (req, res) => {
+    res.set('Cache-Control', 'no-store').set('Referrer-Policy', 'no-referrer');
+    res.redirect(/^[A-Za-z0-9_-]{20,40}$/.test(req.params.t) ? `/#/mi?vincular=${req.params.t}` : '/#/mi');
+  });
   app.use('/api/kiosco', rutasKiosco(db));
   app.use('/api/rh', rutasRh(db));
   app.use('/api/firmas', rutasFirmas(db));

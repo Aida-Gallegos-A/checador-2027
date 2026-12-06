@@ -1,11 +1,19 @@
 {
   "name": "Codiwork · Mi checador",
   "short_name": "Codiwork",
+  "description": "Registra tu jornada, revisa tus horas y firma tu semana.",
+  "id": "/",
   "start_url": "/#/mi",
   "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "lang": "es-MX",
   "background_color": "#f6f7f5",
   "theme_color": "#123d33",
-  "icons": [{ "src": "/icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "icons": [
+    { "src": "/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icono-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
 }

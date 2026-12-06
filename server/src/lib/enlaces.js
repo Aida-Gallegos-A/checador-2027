@@ -168,10 +168,55 @@ export async function alertasEnlaces(db, empresaId) {
         AND (f.motivo_invalidado = 'intentos' OR (f.bloqueado_hasta IS NOT NULL AND f.invalidado_en IS NULL))`,
     [empresaId],
   );
-  return rows.map((r) => ({
+  const { rows: app } = await db.query(
+    `SELECT d.empleado_id, e.nombre FROM dispositivos d JOIN empleados e ON e.id = d.empleado_id
+      WHERE d.empresa_id = $1 AND d.nip_bloqueado_hasta > now() - interval '1 day'`,
+    [empresaId],
+  );
+  return [...app.map((r) => ({
+    nivel: 'alta', codigo: 'enlace_nip', empleado_id: r.empleado_id,
+    mensaje: `${r.nombre}: Mi checador se bloqueó 15 min por 5 NIP de firma incorrectos. Confirma que fue la persona.`,
+  })), ...rows.map((r) => ({
     nivel: 'alta', codigo: 'enlace_nip', empleado_id: r.empleado_id,
     mensaje: r.motivo_invalidado === 'intentos'
       ? `${r.nombre}: su enlace de firma se canceló por 10 NIP incorrectos. Confirma con la persona y, si hace falta, restablece su NIP y envía uno nuevo.`
       : `${r.nombre}: su enlace de firma se bloqueó 15 min por 5 NIP incorrectos. Confirma que fue la persona.`,
-  }));
+  }))];
+}
+
+// ---------- NIP desde la app (Mi checador) ----------
+
+/** El dispositivo ya está vinculado; para firmar pide además el NIP. 5 fallos seguidos bloquean ese dispositivo 15 min. */
+export async function usarNipDispositivo(db, t, nip) {
+  const { rows: [d] } = await db.query(
+    `SELECT d.nip_fallos, d.nip_bloqueado_hasta, e.nip_hash, e.nip_sal FROM dispositivos d JOIN empleados e ON e.id = d.empleado_id
+      WHERE d.id = $1 AND e.id = $2 AND e.empresa_id = $3`,
+    [t.dispositivo_id, t.id, t.empresa_id],
+  );
+  if (!d) return error(404, 'No encontrado');
+  if (d.nip_bloqueado_hasta && new Date(d.nip_bloqueado_hasta) > new Date()) {
+    return error(429, `Demasiados NIP incorrectos. Espera ${Math.ceil((new Date(d.nip_bloqueado_hasta) - new Date()) / 60000)} min.`);
+  }
+  if (!d.nip_hash) return error(409, 'Aún no tienes NIP de firma. Créalo aquí mismo.', { sin_nip: true });
+  if (nipCorrecto(d, nip)) {
+    if (d.nip_fallos) await db.query(`UPDATE dispositivos SET nip_fallos = 0 WHERE id = $1`, [t.dispositivo_id]);
+    return { ok: true };
+  }
+  const { rows: [f] } = await db.query(`UPDATE dispositivos SET nip_fallos = nip_fallos + 1 WHERE id = $1 RETURNING nip_fallos`, [t.dispositivo_id]);
+  if (f.nip_fallos >= FALLOS_PARA_BLOQUEO) {
+    await db.query(`UPDATE dispositivos SET nip_fallos = 0, nip_bloqueado_hasta = now() + make_interval(mins => $2) WHERE id = $1`, [t.dispositivo_id, MINUTOS_BLOQUEO]);
+    await nota(db, t.empresa_id, t.id, { asunto: 'nip_bloqueado', canal: 'app', dispositivo_id: t.dispositivo_id, minutos: MINUTOS_BLOQUEO });
+    return error(429, `Demasiados NIP incorrectos. Espera ${MINUTOS_BLOQUEO} min.`);
+  }
+  return error(403, 'NIP incorrecto', { intentos_restantes: FALLOS_PARA_BLOQUEO - f.nip_fallos });
+}
+
+/** Desde la app: crear el NIP (si no tiene) o cambiarlo con el actual. */
+export async function nipDesdeApp(db, t, { actual, nuevo }) {
+  const { rows: [e] } = await db.query(`SELECT nip_hash FROM empleados WHERE id = $1 AND empresa_id = $2`, [t.id, t.empresa_id]);
+  if (e?.nip_hash) {
+    const v = await usarNipDispositivo(db, t, actual);
+    if (v.error) return v;
+  }
+  return guardarNip(db, { id: t.id, empresa_id: t.empresa_id }, nuevo, { canal: 'app', dispositivo_id: t.dispositivo_id });
 }

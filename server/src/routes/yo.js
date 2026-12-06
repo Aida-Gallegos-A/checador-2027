@@ -14,6 +14,10 @@ import { normalizarTelefono } from './rh.js';
 import { limitador } from '../lib/limitador.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { avisoPrivacidad } from '../documentos/convenio.js';
+import { configuracion } from '../lib/whatsapp.js';
+import { nipDesdeApp, usarNipDispositivo } from '../lib/enlaces.js';
+import { convenioDe, firmarConvenio, firmarSemana, objetarSemana, pendientesDe, resumenDe, resumenVigente } from '../lib/firmar.js';
+import { clavePublica, pushConfigurado, suscripcionValida } from '../lib/push.js';
 import { guardarFoto } from '../lib/almacen.js';
 import { evaluarUbicacion, horaDeEnvio, ID_CLIENTE, normalizarGps } from '../lib/campo.js';
 import {
@@ -104,6 +108,51 @@ export function rutasYo(db) {
       return d;
     });
     res.status(201).json({ token, dispositivo_id: dispositivo.id, nombre: act.nombre });
+  });
+
+  // Cómo se puede activar: con el QR de RH siempre; con código por WhatsApp solo si el WhatsApp oficial está encendido.
+  r.get('/opciones', async (_req, res) => {
+    const wa = Boolean((await configuracion(db).catch(() => null))?.activo);
+    res.json({ whatsapp: wa || process.env.MODO_DEMO === 'true' });
+  });
+
+  // Vincular con el QR que RH muestra en persona. Un solo uso, 10 min. El celular anterior se desvincula.
+  r.post('/vincular', async (req, res) => {
+    if (!porIp(req.ip)) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
+    const qr = String(req.body?.token ?? '');
+    const invalido = () => res.status(403).json({ error: 'Este código QR ya se usó o venció. Pide a RH que te muestre uno nuevo.' });
+    if (!/^[A-Za-z0-9_-]{20,40}$/.test(qr)) return invalido();
+    const { rows: [v] } = await db.query(
+      `SELECT q.id, q.empresa_id, q.empleado_id, e.nombre FROM vinculaciones_qr q
+         JOIN empleados e ON e.id = q.empleado_id AND e.empresa_id = q.empresa_id AND e.activo
+         JOIN empresas em ON em.id = q.empresa_id AND em.activa
+        WHERE q.token_hash = $1 AND q.usado_en IS NULL AND q.expira > now()`,
+      [sha256(`qr:${qr}`)],
+    );
+    if (!v) return invalido();
+    const token = randomBytes(32).toString('base64url');
+    const descripcion = describirDispositivo(req.get('user-agent'));
+    const d = await db.transaction(async (tx) => {
+      const { rows: [usado] } = await tx.query(`UPDATE vinculaciones_qr SET usado_en = now() WHERE id = $1 AND usado_en IS NULL RETURNING id`, [v.id]);
+      if (!usado) return null;
+      const { rows: viejos } = await tx.query(
+        `UPDATE dispositivos SET revocado_en = now() WHERE empleado_id = $1 AND empresa_id = $2 AND revocado_en IS NULL RETURNING id`, [v.empleado_id, v.empresa_id],
+      );
+      for (const x of viejos) {
+        await agregarEvento(tx, { empresa_id: v.empresa_id, empleado_id: v.empleado_id, clase: 'nota', datos: { asunto: 'dispositivo_desvinculado', dispositivo_id: x.id, por: 'nuevo_celular' } });
+      }
+      const { rows: [n] } = await tx.query(
+        `INSERT INTO dispositivos (empresa_id, empleado_id, token_hash, descripcion, metodo) VALUES ($1, $2, $3, $4, 'qr') RETURNING id`,
+        [v.empresa_id, v.empleado_id, hashToken(token), descripcion],
+      );
+      await agregarEvento(tx, {
+        empresa_id: v.empresa_id, empleado_id: v.empleado_id, clase: 'nota',
+        datos: { asunto: 'dispositivo_vinculado', dispositivo_id: n.id, descripcion, ip: req.ip, metodo: 'qr', vinculacion_id: v.id },
+      });
+      return n;
+    });
+    if (!d) return invalido();
+    res.status(201).json({ token, dispositivo_id: d.id, nombre: v.nombre });
   });
 
   // ---------- A partir de aquí, con dispositivo vinculado ----------
@@ -397,6 +446,97 @@ export function rutasYo(db) {
     });
     if (r2.error) return res.status(r2.status).json({ error: r2.error });
     res.status(201).json({ id: r2.id, estado: 'pendiente' });
+  });
+
+  // ---------- Firmar en la app (canal "app"): ver con el dispositivo vinculado, firmar con el NIP ----------
+  const evidenciaApp = (req) => ({ canal: 'app', metodo: 'nip', dispositivo_id: req.trabajador.dispositivo_id, dispositivo: req.trabajador.descripcion, ip: req.ip, agente: req.get('user-agent') ?? null });
+  const ref = (req) => ({ empresaId: req.trabajador.empresa_id, empleadoId: req.trabajador.id });
+  const fallo = (res, x) => res.status(x.status).json({ error: x.error, ...(x.sin_nip ? { sin_nip: true } : {}) });
+
+  r.get('/firmas', async (req, res) => {
+    const { rows: [e] } = await db.query(`SELECT nip_hash IS NOT NULL AS tiene FROM empleados WHERE id = $1`, [req.trabajador.id]);
+    res.json({ pendientes: await pendientesDe(db, req.trabajador.empresa_id, req.trabajador.id), tiene_nip: e.tiene });
+  });
+
+  r.post('/firmas/semana', async (req, res) => {
+    const x = await resumenDe(db, { ...ref(req), resumenId: Number(req.body?.resumen_id) });
+    if (x.error) return fallo(res, x);
+    res.json({ tipo: 'semana', empleado: req.trabajador.nombre, resumen: x.resumen.datos.resumen, vigente: await resumenVigente(db, x.resumen) });
+  });
+
+  r.post('/firmas/semana/confirmar', async (req, res) => {
+    if (req.body?.acepto !== true) return res.status(400).json({ error: 'Marca que revisaste tus registros de cada día' });
+    const x = await resumenDe(db, { ...ref(req), resumenId: Number(req.body?.resumen_id) });
+    if (x.error) return fallo(res, x);
+    const v = await usarNipDispositivo(db, req.trabajador, req.body?.nip);
+    if (v.error) return fallo(res, v);
+    const f = await firmarSemana(db, x.resumen, evidenciaApp(req));
+    if (f.error) return fallo(res, f);
+    res.status(201).json({ estado: 'firmada', evento: f.evento.id, hora: f.evento.hora });
+  });
+
+  r.post('/firmas/semana/objetar', async (req, res) => {
+    const x = await resumenDe(db, { ...ref(req), resumenId: Number(req.body?.resumen_id) });
+    if (x.error) return fallo(res, x);
+    const { canal, dispositivo_id, ip } = evidenciaApp(req);
+    const f = await objetarSemana(db, x.resumen, req.body?.motivo, { canal, dispositivo_id, ip });
+    if (f.error) return fallo(res, f);
+    res.status(201).json({ estado: 'objetada', evento: f.evento.id });
+  });
+
+  r.post('/firmas/convenio', async (req, res) => {
+    const x = await convenioDe(db, { ...ref(req), convenioId: Number(req.body?.convenio_id) });
+    if (x.error) return fallo(res, x);
+    const c = x.convenio;
+    res.json({ tipo: 'convenio', empleado: req.trabajador.nombre, version: c.datos.version, documentos: c.datos.documentos.map(({ clave, titulo, version, texto }) => ({ clave, titulo, version, texto })) });
+  });
+
+  r.post('/firmas/convenio/firmar', async (req, res) => {
+    const x = await convenioDe(db, { ...ref(req), convenioId: Number(req.body?.convenio_id) });
+    if (x.error) return fallo(res, x);
+    const v = await usarNipDispositivo(db, req.trabajador, req.body?.nip);
+    if (v.error) return fallo(res, v);
+    const f = await firmarConvenio(db, x.convenio, req.body?.aceptados, evidenciaApp(req));
+    if (f.error) return fallo(res, f);
+    res.status(201).json({ estado: 'firmado', evento: f.evento.id, hora: f.evento.hora });
+  });
+
+  r.post('/firmas/convenio/dudas', async (req, res) => {
+    const motivo = String(req.body?.motivo ?? '').trim();
+    if (!motivo) return res.status(400).json({ error: 'Cuéntanos qué dudas tienes' });
+    const x = await convenioDe(db, { ...ref(req), convenioId: Number(req.body?.convenio_id) });
+    if (x.error) return fallo(res, x);
+    const c = x.convenio;
+    const evento = await db.transaction((tx) => agregarEvento(tx, {
+      empresa_id: c.empresa_id, empleado_id: c.empleado_id, clase: 'convenio_rechazado',
+      datos: { convenio_id: c.id, version: c.datos.version, hash_documentos: c.datos.hash_documentos, motivo: motivo.slice(0, 2000), canal: 'app', dispositivo_id: req.trabajador.dispositivo_id, ip: req.ip },
+    }));
+    res.status(201).json({ estado: 'rechazado', evento: evento.id });
+  });
+
+  // Crear o cambiar el NIP de firma desde la app (para cambiarlo pide el actual).
+  r.post('/nip', async (req, res) => {
+    const x = await nipDesdeApp(db, req.trabajador, { actual: req.body?.actual, nuevo: req.body?.nip });
+    if (x.error) return fallo(res, x);
+    res.status(201).json({ ok: true });
+  });
+
+  // ---------- Notificaciones ----------
+  r.get('/push', async (req, res) => {
+    const { rows: [d] } = await db.query(`SELECT push_suscripcion IS NOT NULL AS activas FROM dispositivos WHERE id = $1`, [req.trabajador.dispositivo_id]);
+    res.json({ disponible: pushConfigurado(), clave: clavePublica(), activas: d.activas });
+  });
+  r.post('/push', async (req, res) => {
+    if (!pushConfigurado()) return res.status(503).json({ error: 'Las notificaciones aún no están disponibles' });
+    if (!suscripcionValida(req.body?.suscripcion)) return res.status(400).json({ error: 'Suscripción inválida' });
+    const { endpoint, keys } = req.body.suscripcion;
+    await db.query(`UPDATE dispositivos SET push_suscripcion = $1 WHERE id = $2`, [JSON.stringify({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }), req.trabajador.dispositivo_id]);
+    await db.transaction((tx) => agregarEvento(tx, { empresa_id: req.trabajador.empresa_id, empleado_id: req.trabajador.id, clase: 'nota', datos: { asunto: 'notificaciones_activadas', dispositivo_id: req.trabajador.dispositivo_id } }));
+    res.status(201).json({ ok: true });
+  });
+  r.delete('/push', async (req, res) => {
+    await db.query(`UPDATE dispositivos SET push_suscripcion = NULL WHERE id = $1`, [req.trabajador.dispositivo_id]);
+    res.json({ ok: true });
   });
 
   // El trabajador desvincula su dispositivo (p. ej. computadora prestada).

@@ -39,3 +39,28 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(e.request).then((r) => r ?? fetch(e.request)));
   }
 });
+
+// Avisos de Mi checador (Web Push). El texto no lleva horas ni datos sensibles: al tocarlo se abre la app.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data?.json() ?? {}; } catch { d = { cuerpo: e.data?.text() }; }
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Codiwork', {
+    body: d.cuerpo || 'Tienes un aviso en Mi checador.',
+    icon: '/icono-192.png',
+    badge: '/icono-192.png',
+    data: { url: d.url || '/#/mi' },
+    tag: 'codiwork-aviso',
+    renotify: true,
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/#/mi', self.location.origin).href;
+  e.waitUntil((async () => {
+    const abiertas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const app = abiertas.find((c) => new URL(c.url).origin === self.location.origin);
+    if (app) { await app.focus(); return app.navigate(url).catch(() => {}); }
+    return self.clients.openWindow(url);
+  })());
+});
