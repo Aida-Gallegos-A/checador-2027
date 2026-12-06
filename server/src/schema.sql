@@ -253,6 +253,10 @@ CREATE TABLE IF NOT EXISTS mensajes (
   actualizado_en  timestamptz
 );
 CREATE INDEX IF NOT EXISTS mensajes_referencia ON mensajes (empresa_id, referencia);
+-- Avisos por varios canales (push, correo, WhatsApp oficial, tablet): por cuál salió y de qué evento.
+ALTER TABLE mensajes ADD COLUMN IF NOT EXISTS canal text;
+ALTER TABLE mensajes ADD COLUMN IF NOT EXISTS evento text;
+CREATE INDEX IF NOT EXISTS mensajes_evento ON mensajes (empresa_id, empleado_id, evento, creado_en);
 
 -- Constancia de empresas eliminadas, sin datos de trabajadores.
 CREATE TABLE IF NOT EXISTS bajas_empresa (

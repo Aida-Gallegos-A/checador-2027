@@ -13,6 +13,7 @@ import { estadoFirmas, firmasConCambios, listarCorrecciones, semanasDeEmpleados 
 
 const C = { marca: '#123D33', acento: '#15805C', texto: '#18211E', tenue: '#5D6964', borde: '#DFE5E1', fondo: '#F3F6F4', critico: '#B42318', alerta: '#B45309' };
 const MARGEN = 50;
+const CANAL_AVISO = { push: 'notificación de Mi checador', correo: 'correo', whatsapp_oficial: 'WhatsApp', whatsapp_manual: 'WhatsApp de RH', tablet: 'tablet' };
 const canal = (c) => ({ whatsapp: 'WhatsApp', sms: 'SMS' }[c] ?? c ?? '-');
 const MODALIDAD = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido (oficina y a distancia, sin días fijos)' };
 const TIPO = { entrada: 'Entrada', salida_comida: 'Salida a comer', regreso_comida: 'Regreso de comer', salida: 'Salida' };
@@ -368,7 +369,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   // ---------- 5. Constancias ----------
   titulo(5, 'Constancias de envío, recordatorios y respuestas');
   const DESCR = {
-    resumen_enviado: (e) => `Resumen semana ${fechaCorta(e.datos.semana)} enviado por ${canal(e.datos.canal)}: ${e.datos.resumen?.ordinarias} h ord., ${e.datos.resumen?.extra_dobles} dobles, ${e.datos.resumen?.extra_triples} triples`,
+    resumen_enviado: (e) => `Resumen semana ${fechaCorta(e.datos.semana)} generado${e.datos.canal ? ` y enviado por ${canal(e.datos.canal)}` : ''}: ${e.datos.resumen?.ordinarias} h ord., ${e.datos.resumen?.extra_dobles} dobles, ${e.datos.resumen?.extra_triples} triples`,
     recordatorio: (e) => (e.datos.convenio_id ? `Recordatorio ${e.datos.numero} del convenio` : `Recordatorio ${e.datos.numero} del resumen semanal (evento ${e.datos.resumen_id})`),
     firma: (e) => `Confirmó su semana del ${fechaCorta(e.datos.semana)} con código (IP ${e.datos.ip ?? '-'})`,
     objecion: (e) => `Objetó su semana del ${fechaCorta(e.datos.semana)}: "${e.datos.motivo}"`,
@@ -377,7 +378,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     convenio_rechazado: (e) => `No aceptó el convenio: "${e.datos.motivo}"`,
     correccion_solicitada: (e) => `Solicitud de corrección #${e.id} por ${e.datos.solicitado_por}`,
     correccion_rechazada: (e) => `Corrección #${e.datos.correccion_id} rechazada por ${e.datos.decidido_por}`,
-    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}` }[e.datos.asunto] ?? e.datos.asunto),
+    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_enviado: `Aviso "${e.datos.evento}": ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
   };
   const constancias = [...new Map([...eventos, ...convEventos].map((e) => [e.id, e])).values()]
     .filter((e) => DESCR[e.clase] && e.clase !== 'checada' && e.clase !== 'correccion_aprobada')

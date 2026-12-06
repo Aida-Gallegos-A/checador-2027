@@ -67,13 +67,13 @@ test('envío: plantilla con variables y botón; el fallo de Meta no rompe el alt
   assert.equal(m.body.template.language.code, 'es_MX');
   assert.deepEqual(m.body.template.components[0].parameters.map((p) => p.text), ['Juan', 'Taller Ruiz']);
   assert.match(m.body.template.components[1].parameters[0].text, /^c\d+-\d{6}$/);
-  const { rows: [r] } = await db.query(`SELECT estado, wamid, telefono FROM mensajes ORDER BY id DESC LIMIT 1`);
+  const { rows: [r] } = await db.query(`SELECT estado, wamid, telefono FROM mensajes WHERE canal = 'whatsapp_oficial' ORDER BY id DESC LIMIT 1`);
   assert.deepEqual([r.estado, r.wamid, r.telefono], ['aceptado', 'wamid.1', '…5678']);
 
   respuesta = { status: 400, body: { error: { code: 132001, message: 'Template name does not exist' } } };
   const e2 = await api('POST', '/rh/empleados', RH, { numero: '2', nombre: 'Ana', modalidad: 'presencial', telefono: '5587654321' });
   assert.equal(e2.status, 201, 'el alta no depende de WhatsApp');
-  const { rows: [f] } = await db.query(`SELECT estado, error FROM mensajes ORDER BY id DESC LIMIT 1`);
+  const { rows: [f] } = await db.query(`SELECT estado, error FROM mensajes WHERE canal = 'whatsapp_oficial' ORDER BY id DESC LIMIT 1`);
   assert.equal(f.estado, 'fallido');
   assert.match(f.error, /132001/);
   respuesta = { status: 200, body: { messages: [{ id: 'wamid.2' }] } };

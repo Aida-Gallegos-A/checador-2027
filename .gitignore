@@ -19,3 +19,6 @@ deploy_pkg/
 
 # Documentos de negocio (precios, propuestas): privados, no van al repo
 negocio/
+
+# Conexión de la copia externa: nunca al repositorio
+codiwork-conexion*.json

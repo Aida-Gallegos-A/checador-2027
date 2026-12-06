@@ -1,6 +1,7 @@
 import { crearDb } from './db.js';
 import { crearApp } from './app.js';
 import { tareasDiarias } from './respaldos.js';
+import { avisosProgramados } from './programados.js';
 import { asegurarUsuarioPlataforma, avisarAltaPendiente } from './routes/plataforma.js';
 
 const db = await crearDb();
@@ -26,6 +27,10 @@ const servidor = crearApp(db).listen(puerto, () => {
 const revisar = () => tareasDiarias(db).catch((e) => console.error('Respaldos:', e));
 setTimeout(revisar, 15_000).unref();
 setInterval(revisar, 60 * 60 * 1000).unref();
+// Avisos de jornada abierta y comida no registrada.
+const programados = () => avisosProgramados(db).catch((e) => console.error('Avisos:', e));
+setTimeout(programados, 30_000).unref();
+setInterval(programados, 60 * 60 * 1000).unref();
 
 // Cierre ordenado: termina las peticiones en curso y cierra la base (evita bloqueos al reiniciar).
 let cerrando = false;

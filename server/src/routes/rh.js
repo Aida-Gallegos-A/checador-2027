@@ -3,7 +3,8 @@ import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
 import { comidasPorRevisar, fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
-import { enlace, notificar } from '../lib/whatsapp.js';
+import { enlace } from '../lib/whatsapp.js';
+import { avisar } from '../lib/avisos.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
@@ -617,8 +618,17 @@ export function rutasRh(db) {
           banderas: [],
         },
       });
-      return { status: 200, body: { id, estado: aprobar ? 'aprobada' : 'rechazada', evento: evento.id } };
+      return { status: 200, body: { id, estado: aprobar ? 'aprobada' : 'rechazada', evento: evento.id }, aviso: { empleado_id: sol.empleado_id, aprobar } };
     });
+    if (resultado.aviso) {
+      const { rows: [emp] } = await db.query(`SELECT id, nombre, telefono FROM empleados WHERE id = $1 AND empresa_id = $2`, [resultado.aviso.empleado_id, req.empresa.id]);
+      if (emp) {
+        await avisar(db, {
+          empresaId: req.empresa.id, empleado: emp, evento: 'revision_resuelta', referencia: id,
+          texto: { titulo: req.empresa.nombre, cuerpo: resultado.aviso.aprobar ? 'RH aprobó tu solicitud de revisión.' : 'RH revisó tu solicitud y no la aprobó. Consulta el detalle en Mis registros.', url: `${urlApp()}/#/mi` },
+        });
+      }
+    }
     res.status(resultado.status).json(resultado.body);
   });
 
@@ -628,10 +638,10 @@ export function rutasRh(db) {
     const empleados = await empleadosActivos(db, req.empresa.id);
     const firmas = await firmasDeSemana(db, req.empresa, empleados, lunes);
     const { rows: msgs } = await db.query(
-      `SELECT DISTINCT ON (referencia) referencia, estado, error FROM mensajes WHERE empresa_id = $1 AND referencia = ANY($2::int[]) ORDER BY referencia, id DESC`,
+      `SELECT DISTINCT ON (referencia) referencia, estado, error, canal FROM mensajes WHERE empresa_id = $1 AND referencia = ANY($2::int[]) ORDER BY referencia, id DESC`,
       [req.empresa.id, [...firmas.values()].map((f) => f.resumen_id)],
     );
-    const mensaje = new Map(msgs.map((m) => [m.referencia, { estado: m.estado, error: m.error }]));
+    const mensaje = new Map(msgs.map((m) => [m.referencia, { estado: m.estado, error: m.error, canal: m.canal }]));
     for (const f of firmas.values()) f.mensaje = mensaje.get(f.resumen_id) ?? null;
     res.json({
       semana: lunes,
@@ -662,15 +672,14 @@ export function rutasRh(db) {
         empresa_id: req.empresa.id, empleado_id: s.empleado.id, clase: 'resumen_enviado',
         datos: {
           semana: lunes, resumen, hash_resumen: huellaResumen(resumen), reemplaza_firma: previa?.cambio ? previa.resumen_id : undefined,
-          codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo), canal: 'whatsapp',
+          codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo),
         },
       }));
       const extra = Math.round((resumen.extra_dobles + resumen.extra_triples) * 100) / 100;
-      await notificar(db, {
-        empresaId: req.empresa.id, empleadoId: s.empleado.id, telefono: s.empleado.telefono, referencia: evento.id,
-        plantilla: 'codiwork_resumen', variables: [s.empleado.nombre.split(' ')[0], req.empresa.nombre, fmtFecha(lunes), fmtFecha(s.domingo), resumen.ordinarias, extra],
-        boton: enlace('f', evento.id, codigo),
-        consola: `${req.empresa.nombre}: tu semana del ${fmtFecha(lunes)} al ${fmtFecha(s.domingo)} (${resumen.ordinarias} h ordinarias, ${extra} h extra). Revísala en ${urlApp()}/a/${enlace('f', evento.id, codigo)}`,
+      await avisar(db, {
+        empresaId: req.empresa.id, empleado: s.empleado, evento: 'semana_por_firmar', referencia: evento.id,
+        texto: { titulo: req.empresa.nombre, cuerpo: `Tu semana del ${fmtFecha(lunes)} al ${fmtFecha(s.domingo)} está lista para revisar y firmar.`, url: `${urlApp()}/a/${enlace('f', evento.id, codigo)}` },
+        whatsapp: { plantilla: 'codiwork_resumen', variables: [s.empleado.nombre.split(' ')[0], req.empresa.nombre, fmtFecha(lunes), fmtFecha(s.domingo), resumen.ordinarias, extra], boton: enlace('f', evento.id, codigo) },
       });
       enviados.push({
         empleado_id: s.empleado.id, empleado: s.empleado.nombre, resumen_id: evento.id, resumen,
@@ -699,13 +708,12 @@ export function rutasRh(db) {
     const sal = generarSal();
     const evento = await db.transaction((tx) => agregarEvento(tx, {
       empresa_id: req.empresa.id, empleado_id: resumen.empleado_id, clase: 'recordatorio',
-      datos: { resumen_id: resumenId, numero: estado.recordatorios + 1, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo), canal: 'whatsapp' },
+      datos: { resumen_id: resumenId, numero: estado.recordatorios + 1, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo) },
     }));
-    await notificar(db, {
-      empresaId: req.empresa.id, empleadoId: resumen.empleado_id, telefono: resumen.telefono, referencia: resumenId,
-      plantilla: 'codiwork_recordatorio', variables: [emp.nombre.split(' ')[0], req.empresa.nombre, `tu semana del ${fmtFecha(resumen.datos.semana)}`],
-      boton: enlace('f', resumenId, codigo),
-      consola: `Recordatorio de ${req.empresa.nombre}: revisa tu semana en ${urlApp()}/a/${enlace('f', resumenId, codigo)}`,
+    await avisar(db, {
+      empresaId: req.empresa.id, empleado: { ...emp, telefono: resumen.telefono }, evento: 'recordatorio_firma', referencia: resumenId,
+      texto: { titulo: req.empresa.nombre, cuerpo: `Recordatorio: revisa y firma tu semana del ${fmtFecha(resumen.datos.semana)}.`, url: `${urlApp()}/a/${enlace('f', resumenId, codigo)}` },
+      whatsapp: { plantilla: 'codiwork_recordatorio', variables: [emp.nombre.split(' ')[0], req.empresa.nombre, `tu semana del ${fmtFecha(resumen.datos.semana)}`], boton: enlace('f', resumenId, codigo) },
     });
     res.json({
       recordatorio: evento.id, numero: estado.recordatorios + 1,

@@ -13,7 +13,8 @@ import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALI
 const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar', firmada_con_cambios: 'Firmada · hubo cambios', desactualizada: 'Pendiente · hubo cambios' };
-const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'WhatsApp sin conectar' };
+const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'WhatsApp sin conectar', pendiente: 'Pendiente: se le muestra al checar' };
+const CANAL = { push: 'notificación', correo: 'correo', whatsapp_oficial: 'WhatsApp', tablet: 'tablet' };
 
 export default function PanelRh() {
   const sesion = useSesion();
@@ -478,7 +479,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
                   {f.objecion && <p className="objecion">“{f.objecion}”</p>}
                   {f.respondido_en && <small className="tenue"> {fechaHora(f.respondido_en)}</small>}
                   {f.cambio && <p className="tenue">Sus registros cambiaron después del envío; la respuesta anterior se conserva. Envíale el actualizado.</p>}
-                  {f.mensaje && <><br /><small className={f.mensaje.estado === 'fallido' ? 'texto-critico' : 'tenue'} title={f.mensaje.error ?? ''}>WhatsApp: {MENSAJE[f.mensaje.estado] ?? f.mensaje.estado}</small></>}
+                  {f.mensaje && <><br /><small className={f.mensaje.estado === 'fallido' ? 'texto-critico' : 'tenue'} title={f.mensaje.error ?? ''}>Aviso{f.mensaje.canal && f.mensaje.estado !== 'pendiente' ? ` por ${CANAL[f.mensaje.canal] ?? f.mensaje.canal}` : ''}: {MENSAJE[f.mensaje.estado] ?? f.mensaje.estado}</small></>}
                 </td>
                 <td>{f.recordatorios ?? 0}</td>
                 <td>

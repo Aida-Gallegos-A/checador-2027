@@ -1,4 +1,5 @@
-// Envío por WhatsApp (API de Meta) con una sola línea de Codiwork, siempre con plantillas aprobadas.
+// Canal de WhatsApp oficial (API de Meta) con una sola línea de Codiwork, siempre con plantillas aprobadas.
+// Apagado mientras el portafolio de Meta no se reactive: los avisos pasan por lib/avisos.js.
 // Sin configuración activa los mensajes solo se escriben en la consola (modo demo) y quedan anotados como "no enviados".
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { urlApp } from './url.js';
@@ -43,14 +44,24 @@ export async function notificar(db, { empresaId = null, empleadoId = null, telef
   const cfg = await configuracion(db).catch(() => null);
   const base = [empresaId, empleadoId, enmascarar(telefono), plantilla, referencia];
   if (!telefono) {
-    await db.query(`INSERT INTO mensajes (empresa_id, empleado_id, telefono, plantilla, referencia, estado, error) VALUES ($1, $2, $3, $4, $5, 'fallido', 'Sin teléfono')`, base).catch(() => {});
+    await db.query(`INSERT INTO mensajes (empresa_id, empleado_id, telefono, plantilla, referencia, estado, error, canal) VALUES ($1, $2, $3, $4, $5, 'fallido', 'Sin teléfono', 'whatsapp_oficial')`, base).catch(() => {});
     return { enviado: false };
   }
   if (!cfg?.activo) {
     if (process.env.MODO_DEMO === 'true') console.log(`[whatsapp → ${telefono}] ${consola}`);
-    await db.query(`INSERT INTO mensajes (empresa_id, empleado_id, telefono, plantilla, referencia, estado) VALUES ($1, $2, $3, $4, $5, 'no_enviado')`, base).catch(() => {});
+    await db.query(`INSERT INTO mensajes (empresa_id, empleado_id, telefono, plantilla, referencia, estado, canal) VALUES ($1, $2, $3, $4, $5, 'no_enviado', 'whatsapp_oficial')`, base).catch(() => {});
     return { enviado: false };
   }
+  const { wamid, error } = await enviarPlantilla(cfg, { telefono, plantilla, variables, boton, idioma });
+  await db.query(
+    `INSERT INTO mensajes (empresa_id, empleado_id, telefono, plantilla, referencia, estado, wamid, error, canal) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'whatsapp_oficial')`,
+    [...base, wamid ? 'aceptado' : 'fallido', wamid, error],
+  ).catch(() => {});
+  return { enviado: Boolean(wamid), error };
+}
+
+/** Envía una plantilla por la API de Meta. Devuelve { wamid } o { error }; no anota nada. */
+export async function enviarPlantilla(cfg, { telefono, plantilla, variables = [], boton = null, idioma = IDIOMA }) {
   const componentes = [{ type: 'body', parameters: variables.map((v) => ({ type: 'text', text: String(v) })) }];
   if (plantilla === 'codiwork_codigo') componentes.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: String(variables[0]) }] });
   else if (boton) componentes.push({ type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: boton }] });
@@ -70,11 +81,7 @@ export async function notificar(db, { empresaId = null, empleadoId = null, telef
     if (r.ok) wamid = j.messages?.[0]?.id ?? null;
     else error = `${j.error?.code ?? r.status}: ${j.error?.message ?? 'error'}`.slice(0, 300);
   } catch (e) { error = e.name === 'TimeoutError' ? 'Sin respuesta de Meta' : e.message.slice(0, 300); }
-  await db.query(
-    `INSERT INTO mensajes (empresa_id, empleado_id, telefono, plantilla, referencia, estado, wamid, error) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [...base, wamid ? 'aceptado' : 'fallido', wamid, error],
-  ).catch(() => {});
-  return { enviado: Boolean(wamid), error };
+  return { wamid, error };
 }
 
 /** Firma de Meta en el webhook: HMAC-SHA256 del cuerpo exacto con el secreto de la app. */

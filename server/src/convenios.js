@@ -1,7 +1,8 @@
 // Convenio de registro electrónico + aviso de privacidad + política, enviados por WhatsApp y firmados con código.
 // Esta firma acredita que el sistema de registro fue "acordado" entre trabajador y patrón.
 import { agregarEvento, jsonCanonico, sha256 } from './lib/cadena.js';
-import { enlace, notificar } from './lib/whatsapp.js';
+import { enlace } from './lib/whatsapp.js';
+import { avisar } from './lib/avisos.js';
 import { urlApp } from './lib/url.js';
 import { generarCodigo, generarSal, hashCodigo } from './lib/seguridad.js';
 import { documentosPara, VERSION_DOCUMENTOS } from './documentos/convenio.js';
@@ -20,13 +21,13 @@ export async function enviarConvenio(db, empresa, empleado, { enviadoPor = 'RH' 
     datos: {
       version: VERSION_DOCUMENTOS, modalidad: empleado.modalidad, documentos, hash_documentos: hashDocumentos,
       telefono: empleado.telefono ?? null, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo),
-      canal: 'whatsapp', enviado_por: enviadoPor,
+      enviado_por: enviadoPor,
     },
   }));
-  await notificar(db, {
-    empresaId: empresa.id, empleadoId: empleado.id, telefono: empleado.telefono, referencia: evento.id,
-    plantilla: 'codiwork_convenio', variables: [empleado.nombre.split(' ')[0], empresa.nombre], boton: enlace('c', evento.id, codigo),
-    consola: `Hola ${empleado.nombre.split(' ')[0]}, ${empresa.nombre} te envía el convenio de registro de jornada, el aviso de privacidad y la política de jornada. Revísalos y fírmalos en ${urlApp()}/a/${enlace('c', evento.id, codigo)}`,
+  await avisar(db, {
+    empresaId: empresa.id, empleado, evento: 'convenio_por_firmar', referencia: evento.id,
+    texto: { titulo: empresa.nombre, cuerpo: `Hola ${empleado.nombre.split(' ')[0]}, tienes tu convenio de registro de jornada por firmar.`, url: `${urlApp()}/a/${enlace('c', evento.id, codigo)}` },
+    whatsapp: { plantilla: 'codiwork_convenio', variables: [empleado.nombre.split(' ')[0], empresa.nombre], boton: enlace('c', evento.id, codigo) },
   });
   return { convenio_id: evento.id, codigo };
 }
@@ -105,12 +106,12 @@ export async function recordarConvenio(db, empresa, convenioId) {
   const sal = generarSal();
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: empresa.id, empleado_id: conv.empleado_id, clase: 'recordatorio',
-    datos: { convenio_id: convenioId, numero: n + 1, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo), canal: 'whatsapp' },
+    datos: { convenio_id: convenioId, numero: n + 1, codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo) },
   }));
-  await notificar(db, {
-    empresaId: empresa.id, empleadoId: conv.empleado_id, telefono: emp.telefono, referencia: convenioId,
-    plantilla: 'codiwork_recordatorio', variables: [emp.nombre.split(' ')[0], empresa.nombre, 'tu convenio de registro de jornada'], boton: enlace('c', convenioId, codigo),
-    consola: `Recordatorio de ${empresa.nombre}: firma tu convenio de registro de jornada en ${urlApp()}/a/${enlace('c', convenioId, codigo)}`,
+  await avisar(db, {
+    empresaId: empresa.id, empleado: { id: conv.empleado_id, ...emp }, evento: 'recordatorio_firma', referencia: convenioId,
+    texto: { titulo: empresa.nombre, cuerpo: 'Recordatorio: tienes tu convenio de registro de jornada por firmar.', url: `${urlApp()}/a/${enlace('c', convenioId, codigo)}` },
+    whatsapp: { plantilla: 'codiwork_recordatorio', variables: [emp.nombre.split(' ')[0], empresa.nombre, 'tu convenio de registro de jornada'], boton: enlace('c', convenioId, codigo) },
   });
   return { status: 200, numero: n + 1, codigo };
 }

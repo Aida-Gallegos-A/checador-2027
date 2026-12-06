@@ -120,8 +120,8 @@ test('firma semanal: semana terminada, detalle por día, código, aceptación y 
   assert.deepEqual(vista.body.resumen.detalle.map((x) => [x.entrada, x.salida, x.trabajado_min]), [['09:00', '17:30', 510]]);
   assert.equal(vista.body.vigente, true);
   assert.equal((await api('POST', `/firmas/${resumen_id}/confirmar`, J, { codigo: codigo_demo })).status, 400, 'debe marcar que revisó');
-  const { rows: [m] } = await db.query(`SELECT plantilla, estado, telefono FROM mensajes WHERE referencia = $1`, [resumen_id]);
-  assert.deepEqual([m.plantilla, m.estado], ['codiwork_resumen', 'no_enviado']);
+  const { rows: [m] } = await db.query(`SELECT evento AS plantilla, estado, telefono FROM mensajes WHERE referencia = $1 ORDER BY id DESC LIMIT 1`, [resumen_id]);
+  assert.deepEqual([m.plantilla, m.estado], ['semana_por_firmar', 'pendiente'], 'sin canales activos queda pendiente para la tablet');
   const corto = await fetch(base.replace('/api', '') + `/a/f${resumen_id}-${codigo_demo}`, { redirect: 'manual' });
   assert.equal(corto.headers.get('location'), `/#/firma/${resumen_id}?c=${codigo_demo}`);
 
@@ -189,7 +189,7 @@ test('empleados: alta con PIN generado, cambio de PIN, edición y baja', async (
   assert.equal((await api('POST', '/kiosco/identificar', KIOSCO, { pin: nuevo.body.pin })).status, 404, 'una baja ya no puede checar');
 
   const { rows } = await db.query(`SELECT datos->>'asunto' AS asunto FROM bitacora WHERE empleado_id = $1 AND clase = 'nota' ORDER BY id`, [id]);
-  assert.deepEqual(rows.map((r) => r.asunto), ['alta_empleado', 'cambio_pin', 'cambio_empleado', 'baja_empleado']);
+  assert.deepEqual(rows.map((r) => r.asunto), ['alta_empleado', 'aviso_enviado', 'cambio_pin', 'cambio_empleado', 'baja_empleado'], 'el aviso del convenio queda en la bitácora');
 });
 
 test('importación: vista previa sin guardar, errores por fila, alta y actualización', async () => {
