@@ -8,7 +8,7 @@ import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
 import Campo from './Campo.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
-import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
+import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
 
 const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
@@ -35,13 +35,14 @@ export default function PanelRh() {
       </main>
     );
   }
-  return <Panel usuario={usuario} onSalir={sesion.salir} onTerminada={sesion.terminada} />;
+  return <Panel usuario={usuario} onSalir={sesion.salir} onTerminada={sesion.terminada} onCorreo={sesion.correoCambiado} />;
 }
 
-function Panel({ usuario, onSalir, onTerminada }) {
+function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
   const [seccion, setSeccion] = useState('resumen');
   const [menu, setMenu] = useState(false);
   const [cambiando, setCambiando] = useState(false);
+  const [cambiandoCorreo, setCambiandoCorreo] = useState(false);
   const [empresa, setEmpresa] = useState(null);
   const [semana, setSemana] = useState(null);
   const [datos, setDatos] = useState(null);
@@ -88,12 +89,23 @@ function Panel({ usuario, onSalir, onTerminada }) {
           {menu && (
             <div className="usuario-opciones" role="menu">
               <p className="tenue">{usuario.correo}<br />{usuario.rol === 'admin' ? 'Administrador' : 'Recursos Humanos'}</p>
+              <button role="menuitem" onClick={() => { setMenu(false); setCambiandoCorreo(true); }}>Cambiar correo</button>
               <button role="menuitem" onClick={() => { setMenu(false); setCambiando(true); }}>Cambiar contraseña</button>
               <button role="menuitem" onClick={onSalir}>Salir</button>
             </div>
           )}
         </div>
       </header>
+
+      {cambiandoCorreo && (
+        <div className="modal-fondo" onClick={() => setCambiandoCorreo(false)}>
+          <div className="modal modal-chico" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Cambiar correo">
+            <header className="modal-cabeza"><h2>Cambiar correo</h2><button className="cerrar" onClick={() => setCambiandoCorreo(false)} aria-label="Cerrar">×</button></header>
+            <CambiarCorreo usuario={usuario} onCancelar={() => setCambiandoCorreo(false)}
+              onListo={(c) => { setCambiandoCorreo(false); onCorreo(c); setAviso(`Listo: desde ahora entras con ${c}. Quedó en la bitácora.`); }} />
+          </div>
+        </div>
+      )}
 
       {cambiando && (
         <div className="modal-fondo" onClick={() => setCambiando(false)}>

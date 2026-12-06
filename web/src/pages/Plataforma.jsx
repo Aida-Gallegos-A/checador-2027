@@ -7,7 +7,7 @@ import CopiaExterna from './CopiaExterna.jsx';
 import WhatsApp from './WhatsApp.jsx';
 import CuentaCliente, { CopiasYBajas, EstadoCuenta } from './CuentaCliente.jsx';
 import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
-import { Acceso, CambiarContrasena, useSesion } from './Acceso.jsx';
+import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { UnaSolaVez } from './Equipo.jsx';
 
 // Precio mensual de lista (sin IVA) para estimar el ingreso. Corporativo se cotiza aparte.
@@ -34,7 +34,7 @@ export default function Plataforma() {
       </main>
     );
   }
-  return <Panel usuario={usuario} onSalir={sesion.salir} onTerminada={sesion.terminada} />;
+  return <Panel usuario={usuario} onSalir={sesion.salir} onTerminada={sesion.terminada} onCorreo={sesion.correoCambiado} />;
 }
 
 /** Si la plataforma aún no tiene usuario, se crea con el código de alta del registro del servidor. */
@@ -73,7 +73,8 @@ function EntrarOAlta({ onEntrar }) {
   );
 }
 
-function Panel({ usuario, onSalir, onTerminada }) {
+function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
+  const [miCuenta, setMiCuenta] = useState(null); // null | 'correo' | 'contrasena'
   const [empresas, setEmpresas] = useState(null);
   const [planes, setPlanes] = useState(null);
   const [error, setError] = useState(null);
@@ -109,9 +110,22 @@ function Panel({ usuario, onSalir, onTerminada }) {
         </div>
         <div className="acciones">
           <span className="tenue">{usuario.correo}</span>
+          <button className="boton-secundario" onClick={() => setMiCuenta('correo')}>Cambiar correo</button>
+          <button className="boton-secundario" onClick={() => setMiCuenta('contrasena')}>Cambiar contraseña</button>
           <button className="boton-secundario" onClick={onSalir}>Salir</button>
         </div>
       </header>
+
+      {miCuenta && (
+        <div className="modal-fondo" onClick={() => setMiCuenta(null)}>
+          <div className="modal modal-chico" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={miCuenta === 'correo' ? 'Cambiar correo' : 'Cambiar contraseña'}>
+            <header className="modal-cabeza"><h2>{miCuenta === 'correo' ? 'Cambiar correo' : 'Cambiar contraseña'}</h2><button className="cerrar" onClick={() => setMiCuenta(null)} aria-label="Cerrar">×</button></header>
+            {miCuenta === 'correo'
+              ? <CambiarCorreo usuario={usuario} onCancelar={() => setMiCuenta(null)} onListo={(c) => { setMiCuenta(null); onCorreo(c); setAviso(`Listo: desde ahora entras con ${c}.`); }} />
+              : <CambiarContrasena usuario={usuario} onCancelar={() => setMiCuenta(null)} onListo={() => { setMiCuenta(null); setAviso('Contraseña actualizada. Se cerraron tus sesiones en otros dispositivos.'); }} />}
+          </div>
+        </div>
+      )}
 
       {aviso && <div className="aviso" role="status">{aviso}<button onClick={() => setAviso(null)} aria-label="Cerrar">×</button></div>}
 

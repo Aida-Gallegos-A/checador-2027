@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { limitador } from '../lib/limitador.js';
 import { igualSeguro } from '../lib/seguridad.js';
+import { agregarEvento } from '../lib/cadena.js';
 import {
   abrirSesion, cerrarOtrasSesiones, cerrarSesion, compararFantasma, CONTRASENA_MIN, correoValido, crearUsuario,
   hashContrasena, normalizarCorreo, requiereSesion, tokenDe, verificarContrasena,
@@ -123,6 +124,30 @@ export function rutasAuth(db) {
   r.post('/salir', async (req, res) => {
     await cerrarSesion(db, tokenDe(req));
     res.json({ ok: true });
+  });
+
+  // Cambiar mi correo (con la contraseña actual). En usuarios de una empresa queda en su bitácora.
+  r.post('/correo', async (req, res) => {
+    const correo = normalizarCorreo(req.body?.correo);
+    const contrasena = String(req.body?.contrasena ?? '');
+    if (!correoValido(correo)) return res.status(400).json({ error: 'Correo inválido' });
+    if (!porIp(req.ip)) return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' });
+    const { rows: [u] } = await db.query(`SELECT correo, contrasena_hash, empresa_id FROM usuarios WHERE id = $1`, [req.usuario.id]);
+    if (!(await verificarContrasena(contrasena, u.contrasena_hash))) return res.status(403).json({ error: 'La contraseña no es correcta' });
+    if (correo === u.correo) return res.status(400).json({ error: 'Ese ya es tu correo' });
+    try {
+      await db.transaction(async (tx) => {
+        await tx.query(`UPDATE usuarios SET correo = $1 WHERE id = $2`, [correo, req.usuario.id]);
+        if (u.empresa_id) {
+          await agregarEvento(tx, { empresa_id: u.empresa_id, clase: 'nota', datos: { asunto: 'usuario_correo_cambiado', usuario_id: req.usuario.id, antes: u.correo, despues: correo } });
+        }
+      });
+    } catch (e) {
+      if (e.code === '23505' || /unique|duplicate/i.test(String(e.message))) return res.status(409).json({ error: 'Ese correo ya tiene un usuario' });
+      throw e;
+    }
+    if (!u.empresa_id) console.log(`[Cuenta] Usuario de la plataforma cambió su correo de ${u.correo} a ${correo}`);
+    res.json({ ok: true, correo });
   });
 
   r.post('/contrasena', async (req, res) => {

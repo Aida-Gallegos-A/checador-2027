@@ -23,7 +23,8 @@ export function useSesion() {
     setUsuario(null);
   }, []);
   const contrasenaCambiada = useCallback(() => setUsuario((u) => ({ ...u, debe_cambiar: false })), []);
-  return { usuario, entrar, salir, terminada, contrasenaCambiada };
+  const correoCambiado = useCallback((correo) => setUsuario((u) => ({ ...u, correo })), []);
+  return { usuario, entrar, salir, terminada, contrasenaCambiada, correoCambiado };
 }
 
 export function Acceso({ titulo, plataforma = false, onEntrar }) {
@@ -144,6 +145,33 @@ function Olvide({ titulo, plataforma, correoInicial, onVolver }) {
         </form>
       )}
     </main>
+  );
+}
+
+/** Cambiar mi correo de acceso: pide la contraseña actual. */
+export function CambiarCorreo({ usuario, onListo, onCancelar }) {
+  const [correo, setCorreo] = useState(usuario.correo);
+  const [contrasena, setContrasena] = useState('');
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  async function enviar(e) {
+    e.preventDefault();
+    setOcupado(true); setError(null);
+    try { onListo((await auth.cambiarCorreo(correo, contrasena)).correo); } catch (err) { setError(err.message); setOcupado(false); }
+  }
+
+  return (
+    <form className="formulario" onSubmit={enviar}>
+      <p className="tenue">Correo actual: <strong>{usuario.correo}</strong>. Desde ahora entrarás con el nuevo.</p>
+      <label>Correo nuevo<input type="email" autoComplete="username" required value={correo} onChange={(e) => setCorreo(e.target.value)} autoFocus /></label>
+      <label>Tu contraseña<input type="password" autoComplete="current-password" required value={contrasena} onChange={(e) => setContrasena(e.target.value)} /></label>
+      {error && <p className="error">{error}</p>}
+      <div className="acciones">
+        <button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar correo'}</button>
+        {onCancelar && <button type="button" className="boton-secundario" onClick={onCancelar}>Cancelar</button>}
+      </div>
+    </form>
   );
 }
 

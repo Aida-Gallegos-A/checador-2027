@@ -40,6 +40,7 @@ export const auth = {
   yo: () => pedir('GET', '/auth/yo', { headers: rhHeaders() }),
   salir: () => pedir('POST', '/auth/salir', { headers: rhHeaders() }),
   cambiarContrasena: (actual, nueva) => pedir('POST', '/auth/contrasena', { body: { actual, nueva }, headers: rhHeaders() }),
+  cambiarCorreo: (correo, contrasena) => pedir('POST', '/auth/correo', { body: { correo, contrasena }, headers: rhHeaders() }),
 };
 
 export const plataforma = {
