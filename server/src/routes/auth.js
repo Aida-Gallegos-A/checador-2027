@@ -86,6 +86,11 @@ export function rutasAuth(db) {
       const codigo = codigoRecuperacion();
       recuperaciones.set(correo, { usuarioId: u.id, hash: sha256(`recuperar:${codigo.replace(/-/g, '')}`), expira: Date.now() + RECUPERAR_MS, intentos: 0 });
       console.log(`[Recuperación de contraseña] Plataforma, ${correo}: código ${codigo} (vence en 15 minutos, un solo uso)`);
+    } else {
+      // Pista solo en el registro del servidor (lo ve quien administra el hosting, nunca quien hace la solicitud).
+      const { rows } = await db.query(`SELECT correo FROM usuarios WHERE rol = 'plataforma' AND activo ORDER BY id`);
+      const pista = rows.map((x) => x.correo.replace(/^(.)[^@]*(@.*)$/, '$1•••$2')).join(', ') || 'ninguno';
+      console.log(`[Recuperación de contraseña] Se pidió un código para ${correo}, pero no es el usuario de la plataforma. Usuario de la plataforma: ${pista}`);
     }
     // Misma respuesta exista o no, para no revelar qué correos tienen usuario.
     res.json({ ok: true });

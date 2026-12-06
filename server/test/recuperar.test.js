@@ -57,7 +57,12 @@ test('5 códigos incorrectos invalidan el código; uno vencido no sirve', async 
 
 test('usuarios de empresa y correos que no existen: misma respuesta y ningún código', async () => {
   assert.equal(await pedirCodigo('rh@a.mx'), null, 'RH de una empresa no se recupera así (lo hace su administrador)');
-  assert.equal(await pedirCodigo('nadie@x.mx'), null);
+  const lineas = []; const original = console.log; console.log = (...a) => lineas.push(a.join(' '));
+  let r;
+  try { r = await api('POST', '/auth/recuperar/solicitar', J, { correo: 'nadie@x.mx' }); } finally { console.log = original; }
+  assert.deepEqual(r.body, { ok: true }, 'la respuesta no dice nada');
+  assert.doesNotMatch(lineas.join(' '), /código [a-z0-9]{4}-/);
+  assert.match(lineas.join(' '), /no es el usuario de la plataforma\. Usuario de la plataforma: y•••@codiwork\.mx/, 'pista solo en el registro');
   assert.equal((await api('POST', '/auth/recuperar/confirmar', J, { correo: 'rh@a.mx', codigo: 'aaaa-bbbb-cccc', contrasena: 'nueva-clave-9' })).status, 400);
   assert.equal((await entrar('rh@a.mx', 'clave-larga-1')).status, 200, 'su contraseña no cambió');
 });
