@@ -80,6 +80,12 @@ ALTER TABLE empresas ADD COLUMN IF NOT EXISTS rfc text;
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS domicilio text;
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS correo_privacidad text;
 
+-- Migración: datos para facturar a la empresa (CFDI 4.0), tomados de su Constancia de Situación Fiscal.
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS regimen_fiscal text;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS codigo_postal text;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS regimen_capital text;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS correo_facturacion text;
+
 -- Migración: modalidad híbrida (unos días en oficina y otros remoto, sin días fijos).
 ALTER TABLE empleados DROP CONSTRAINT IF EXISTS empleados_modalidad_check;
 ALTER TABLE empleados ADD CONSTRAINT empleados_modalidad_check CHECK (modalidad IN ('presencial', 'campo', 'home_office', 'hibrido'));

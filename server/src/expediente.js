@@ -8,6 +8,7 @@ import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { dirAlmacen } from './lib/rutas.js';
 import { agregarEvento, verificarCadena } from './lib/cadena.js';
+import { nombreLegal } from './lib/fiscal.js';
 import { inicioDelDiaLocal, LUGARES_REMOTOS, lugarDe, lunesDe, sumarDias, UMBRAL_NOM037 } from './lib/jornada.js';
 import { estadoFirmas, firmasConCambios, listarCorrecciones, semanasDeEmpleados } from './servicios.js';
 
@@ -195,7 +196,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   doc.x = MARGEN;
 
   claveValor([
-    ['Empresa (patrón)', empresa.nombre],
+    ['Empresa (patrón)', nombreLegal(empresa)],
     ['RFC', empresa.rfc ?? 'No capturado'],
     ['Domicilio', empresa.domicilio ?? 'No capturado'],
     ['Trabajador', emp.nombre],

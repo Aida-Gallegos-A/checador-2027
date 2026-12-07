@@ -1,6 +1,7 @@
 // Datos de la empresa que aparecen en el aviso de privacidad, el convenio y el expediente.
 import { useEffect, useState } from 'react';
 import { rh } from '../api.js';
+import DatosFiscales from '../components/DatosFiscales.jsx';
 
 const PLANES = { esencial: 'Plan Esencial', negocio: 'Plan Negocio', empresa: 'Plan Empresa', corporativo: 'Plan Corporativo' };
 
@@ -16,7 +17,8 @@ export default function Empresa({ onCambio, onAviso }) {
     setOcupado(true); setError(null);
     try {
       const guardada = await rh.guardarEmpresa({
-        nombre: d.nombre, rfc: d.rfc ?? '', domicilio: d.domicilio ?? '', correo_privacidad: d.correo_privacidad ?? '',
+        nombre: d.nombre, rfc: d.rfc ?? '', regimen_fiscal: d.regimen_fiscal ?? '', codigo_postal: d.codigo_postal ?? '',
+        regimen_capital: d.regimen_capital ?? '', correo_facturacion: d.correo_facturacion ?? '', domicilio: d.domicilio ?? '', correo_privacidad: d.correo_privacidad ?? '',
         tolerancia_retardo_min: Number(d.tolerancia_retardo_min), firma_en_tablet: d.firma_en_tablet ?? 'salida',
       });
       setD({ ...d, ...guardada });
@@ -43,9 +45,10 @@ export default function Empresa({ onCambio, onAviso }) {
       <h2>Datos de la empresa</h2>
       <p className="tenue">Aparecen en el convenio, el aviso de privacidad y el expediente para inspección. Cada cambio queda en la bitácora.</p>
       <form className="formulario" onSubmit={guardar}>
-        <label>Razón social<input required value={d.nombre ?? ''} onChange={set('nombre')} /></label>
-        <label>RFC<input value={d.rfc ?? ''} onChange={(e) => setD({ ...d, rfc: e.target.value.toUpperCase() })} placeholder="ABC200101XY1" maxLength={13} /></label>
-        <label>Domicilio (para el aviso de privacidad)<textarea rows={2} value={d.domicilio ?? ''} onChange={set('domicilio')} placeholder="Calle, número, colonia, alcaldía o municipio, C.P., estado" /></label>
+        <label>Razón social (como en tu Constancia de Situación Fiscal)<input required value={d.nombre ?? ''} onChange={set('nombre')} /></label>
+        <DatosFiscales f={{ rfc: d.rfc ?? '', regimen_fiscal: d.regimen_fiscal ?? '', codigo_postal: d.codigo_postal ?? '', regimen_capital: d.regimen_capital ?? '', correo_facturacion: d.correo_facturacion ?? '', domicilio: d.domicilio ?? '', nombre: d.nombre ?? '' }}
+          setF={(x) => setD({ ...d, ...x })} conDomicilio={false} obligatorio={false} />
+        <label>Domicilio fiscal (también va en el aviso de privacidad)<textarea rows={2} value={d.domicilio ?? ''} onChange={set('domicilio')} placeholder="Calle, número, colonia, alcaldía o municipio, C.P., estado" /></label>
         <label>Correo para derechos ARCO<input type="email" value={d.correo_privacidad ?? ''} onChange={set('correo_privacidad')} placeholder="privacidad@empresa.mx" /></label>
         <label>Tolerancia de retardo (minutos)
           <input type="number" min={0} max={120} required value={d.tolerancia_retardo_min ?? 15} onChange={set('tolerancia_retardo_min')} />

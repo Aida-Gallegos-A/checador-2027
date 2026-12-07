@@ -49,6 +49,7 @@ export const plataforma = {
   usuarios: (id) => pedir('GET', `/plataforma/empresas/${id}/usuarios`, { headers: rhHeaders() }),
   crear: (body) => pedir('POST', '/plataforma/empresas', { body, headers: rhHeaders() }),
   editar: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}`, { body, headers: rhHeaders() }),
+  fiscales: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}/fiscales`, { body, headers: rhHeaders() }),
   pago: (id, body) => pedir('POST', `/plataforma/empresas/${id}/pagos`, { body, headers: rhHeaders() }),
   cierre: (id, body) => pedir('POST', `/plataforma/empresas/${id}/cierre`, { body, headers: rhHeaders() }),
   retencion: (id, motivo) => pedir('POST', `/plataforma/empresas/${id}/retencion`, { body: { motivo }, headers: rhHeaders() }),

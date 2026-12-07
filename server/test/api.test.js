@@ -439,13 +439,26 @@ test('varias empresas: la plataforma abre una cuenta y cada empresa ve solo lo s
   const p = await api('POST', '/auth/entrar', JSON_, { correo: 'plataforma@prueba.mx', contrasena: 'plataforma-123' });
   assert.equal(p.status, 200);
   const PLAT = conToken(p.body.token);
+  // Sin RFC, régimen y C.P. no se puede dar de alta (hacen falta para facturarle).
+  const sinRfc = await api('POST', '/plataforma/empresas', PLAT, { nombre: 'Taller Ruiz', admin_nombre: 'Marta Ruiz', admin_correo: 'marta@ruiz.mx' });
+  assert.equal(sinRfc.status, 400);
+  assert.match(sinRfc.body.error, /RFC/);
   const alta = await api('POST', '/plataforma/empresas', PLAT, {
-    nombre: 'Taller Ruiz', plan: 'esencial', limite_empleados: 2, admin_nombre: 'Marta Ruiz', admin_correo: 'Marta@Ruiz.mx', dias_prueba: 14,
+    nombre: 'Taller Ruiz', rfc: 'trt150101ab3', regimen_fiscal: '601', codigo_postal: '06600', regimen_capital: 'SA DE CV', plan: 'esencial', limite_empleados: 2, admin_nombre: 'Marta Ruiz', admin_correo: 'Marta@Ruiz.mx', dias_prueba: 14,
   });
   assert.equal(alta.status, 201);
   const B = alta.body.empresa.id;
   assert.ok(alta.body.empresa.prueba_hasta);
-  assert.equal((await api('POST', '/plataforma/empresas', PLAT, { nombre: 'Otra', admin_nombre: 'X', admin_correo: 'marta@ruiz.mx' })).status, 409);
+  assert.equal(alta.body.empresa.rfc, 'TRT150101AB3');
+  assert.equal(alta.body.empresa.correo_facturacion, 'marta@ruiz.mx'); // sin correo de facturas, el del administrador
+  const otra = { rfc: 'OTR150101AB3', regimen_fiscal: '601', codigo_postal: '06600' };
+  assert.equal((await api('POST', '/plataforma/empresas', PLAT, { nombre: 'Otra', ...otra, admin_nombre: 'X', admin_correo: 'marta@ruiz.mx' })).status, 409);
+  // La plataforma corrige los datos para facturar; queda en la bitácora.
+  const fis = await api('PATCH', `/plataforma/empresas/${B}/fiscales`, PLAT, { codigo_postal: '06700', correo_facturacion: 'Pagos@Ruiz.mx' });
+  assert.equal(fis.status, 200);
+  assert.equal(fis.body.codigo_postal, '06700');
+  assert.equal(fis.body.correo_facturacion, 'pagos@ruiz.mx');
+  assert.equal((await api('PATCH', `/plataforma/empresas/${B}/fiscales`, PLAT, { rfc: '' })).status, 400);
 
   // El primer administrador entra con la contraseña temporal y debe cambiarla antes de ver nada.
   const temporal = alta.body.admin.contrasena_temporal;

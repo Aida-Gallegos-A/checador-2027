@@ -6,6 +6,7 @@ import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cad
 import { comidasPorRevisar, fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
 import { enlace } from '../lib/whatsapp.js';
 import { avisar } from '../lib/avisos.js';
+import { leerFiscales } from '../lib/fiscal.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
@@ -327,8 +328,14 @@ export function rutasRh(db) {
 
   // ---------- Empresa ----------
   r.get('/empresa', async (req, res) => {
-    const { id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, firma_en_tablet } = req.empresa;
-    res.json({ id, nombre, rfc, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta, tolerancia_retardo_min, firma_en_tablet, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa) });
+    const {
+      id, nombre, rfc, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
+      tolerancia_retardo_min, firma_en_tablet,
+    } = req.empresa;
+    res.json({
+      id, nombre, rfc, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
+      tolerancia_retardo_min, firma_en_tablet, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa),
+    });
   });
 
   // ---------- Usuarios del panel (solo administradores) ----------
@@ -451,14 +458,17 @@ export function rutasRh(db) {
   r.patch('/empresa', async (req, res) => {
     const b = req.body ?? {};
     if (b.nombre !== undefined && !limpio(b.nombre)) return res.status(400).json({ error: 'La razón social no puede quedar vacía' });
-    if (b.rfc && !/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i.test(String(b.rfc).trim())) return res.status(400).json({ error: 'RFC inválido' });
+    const fiscal = leerFiscales(b, req.empresa);
+    if (fiscal.error) return res.status(400).json({ error: fiscal.error });
+    // Una vez capturado, el RFC no se puede borrar (hace falta para facturar); sí corregir.
+    if (req.empresa.rfc && !fiscal.datos.rfc) return res.status(400).json({ error: 'El RFC no puede quedar vacío: hace falta para facturar' });
     if (b.correo_privacidad && !/^\S+@\S+\.\S+$/.test(String(b.correo_privacidad).trim())) return res.status(400).json({ error: 'Correo inválido' });
     if (b.firma_en_tablet !== undefined && !['salida', 'entrada', 'ambos'].includes(b.firma_en_tablet)) return res.status(400).json({ error: 'Opción de firma en tablet inválida' });
     const tolerancia = b.tolerancia_retardo_min !== undefined ? Number(b.tolerancia_retardo_min) : req.empresa.tolerancia_retardo_min;
     if (!Number.isInteger(tolerancia) || tolerancia < 0 || tolerancia > 120) return res.status(400).json({ error: 'La tolerancia debe ser de 0 a 120 minutos' });
     const nuevo = {
       nombre: b.nombre !== undefined ? limpio(b.nombre) : req.empresa.nombre,
-      rfc: b.rfc !== undefined ? limpio(b.rfc)?.toUpperCase() ?? null : req.empresa.rfc,
+      ...fiscal.datos,
       domicilio: b.domicilio !== undefined ? limpio(b.domicilio) : req.empresa.domicilio,
       correo_privacidad: b.correo_privacidad !== undefined ? limpio(b.correo_privacidad) : req.empresa.correo_privacidad,
       tolerancia_retardo_min: tolerancia,
@@ -467,8 +477,10 @@ export function rutasRh(db) {
     const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== req.empresa[k]).map(([k, v]) => [k, { antes: req.empresa[k], despues: v }]));
     if (Object.keys(cambios).length) {
       await db.transaction(async (tx) => {
-        await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6, firma_en_tablet = $7 WHERE id = $1`,
-          [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min, nuevo.firma_en_tablet]);
+        await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6, firma_en_tablet = $7,
+                          regimen_fiscal = $8, codigo_postal = $9, regimen_capital = $10, correo_facturacion = $11 WHERE id = $1`,
+          [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min, nuevo.firma_en_tablet,
+            nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion]);
         await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'cambio_empresa', cambios, registrado_por: limpio(b.registrado_por) ?? 'RH' } });
       });
     }

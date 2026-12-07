@@ -2,6 +2,7 @@
 // y política de jornada y desconexión. Son MODELOS: deben revisarse con un abogado laboralista.
 // El texto exacto que se envía queda guardado en la bitácora con su hash, así siempre se puede
 // demostrar qué firmó cada persona aunque la plantilla cambie después.
+import { nombreLegal } from '../lib/fiscal.js';
 
 export const VERSION_DOCUMENTOS = '2026-12-v5';
 // v3 cambia el nombre del sistema, v4 completa el aviso y v5 marca lo que cambia con la firma en tablet (pendiente de abogado);
@@ -45,7 +46,7 @@ export function avisoPrivacidad(empresa, modalidad) {
 }
 
 export function documentosPara(empresa, empleado) {
-  const patron = empresa.nombre;
+  const patron = nombreLegal(empresa);
   const rfc = empresa.rfc ? `, con RFC ${empresa.rfc}` : '';
   const domicilio = empresa.domicilio ?? '[domicilio de la empresa pendiente de capturar]';
   const correo = empresa.correo_privacidad ?? '[correo de privacidad pendiente de capturar]';

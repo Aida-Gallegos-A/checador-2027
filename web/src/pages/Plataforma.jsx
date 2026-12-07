@@ -9,6 +9,7 @@ import CuentaCliente, { CopiasYBajas, EstadoCuenta } from './CuentaCliente.jsx';
 import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { UnaSolaVez } from './Equipo.jsx';
+import DatosFiscales, { FISCALES_VACIOS } from '../components/DatosFiscales.jsx';
 
 // Precio mensual de lista (sin IVA) para estimar el ingreso. Corporativo se cotiza aparte.
 const PRECIO = { esencial: () => 690, negocio: () => 1490, empresa: (e) => 1490 + 39 * Math.max(0, e.empleados_activos - 30), corporativo: () => 0 };
@@ -82,6 +83,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
   const [nueva, setNueva] = useState(false);
   const [editar, setEditar] = useState(null);
   const [acceso, setAcceso] = useState(null);
+  const [fiscales, setFiscales] = useState(null);
   const [cuenta, setCuenta] = useState(null);
   const [credencial, setCredencial] = useState(null);
   const [version, setVersion] = useState(0);
@@ -169,7 +171,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
                 <tbody>
                   {empresas.map((e) => (
                     <tr key={e.id} className={e.activa ? '' : 'fila-baja'}>
-                      <td><strong>{e.nombre}</strong><br /><span className="tenue">{e.rfc ?? 'Sin RFC'} · desde {fechaLarga(fechaISO(e.creado_en))}</span></td>
+                      <td><strong>{e.nombre}</strong><br /><span className="tenue">{e.rfc && e.regimen_fiscal && e.codigo_postal ? e.rfc : <span className="texto-alerta">Faltan datos para facturar</span>} · desde {fechaLarga(fechaISO(e.creado_en))}</span></td>
                       <td>{planes?.[e.plan]?.nombre ?? e.plan}</td>
                       <td><Uso activos={e.empleados_activos} limite={e.limite_empleados} /></td>
                       <td><EstadoCuenta c={e.cuenta} />{e.retencion_legal && <><br /><small className="texto-alerta">Retención legal</small></>}</td>
@@ -180,6 +182,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
                       </td>
                       <td className="celda-acciones">
                         <button className="enlace" onClick={() => setEditar(e)}>Plan y estado</button>
+                        <button className="enlace" onClick={() => setFiscales(e)}>Facturación</button>
                         <button className="enlace" onClick={() => setCuenta(e)}>Pago y cierre</button>
                         <button className="enlace" onClick={() => setAcceso(e)}>Acceso</button>
                       </td>
@@ -200,6 +203,10 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
       {editar && planes && (
         <EditarCuenta empresa={editar} planes={planes} onCerrar={() => setEditar(null)}
           onGuardada={(msg) => { setEditar(null); setAviso(msg); recargar(); }} />
+      )}
+      {fiscales && (
+        <EditarFiscales empresa={fiscales} onCerrar={() => setFiscales(null)}
+          onGuardada={(msg) => { setFiscales(null); setAviso(msg); recargar(); }} />
       )}
       {acceso && (
         <AccesoEmpresa empresa={acceso} onCerrar={() => setAcceso(null)}
@@ -231,7 +238,7 @@ function Uso({ activos, limite }) {
 }
 
 function NuevaEmpresa({ planes, onCancelar, onCreada }) {
-  const [f, setF] = useState({ nombre: '', rfc: '', plan: 'esencial', limite_empleados: planes.esencial.limite, dias_prueba: 14, admin_nombre: '', admin_correo: '' });
+  const [f, setF] = useState({ ...FISCALES_VACIOS, plan: 'esencial', limite_empleados: planes.esencial.limite, dias_prueba: 14, admin_nombre: '', admin_correo: '' });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -245,8 +252,11 @@ function NuevaEmpresa({ planes, onCancelar, onCreada }) {
   return (
     <form className="formulario" onSubmit={enviar}>
       <div className="dos-columnas">
-        <label>Razón social<input required value={f.nombre} onChange={set('nombre')} placeholder="Taller Ruiz, S.A. de C.V." autoFocus /></label>
-        <label>RFC (opcional)<input value={f.rfc} onChange={(e) => setF({ ...f, rfc: e.target.value.toUpperCase() })} maxLength={13} /></label>
+        <label>Razón social (como en la constancia, sin «S.A. de C.V.»)<input required value={f.nombre} onChange={set('nombre')} placeholder="TALLER RUIZ" autoFocus /></label>
+        <span />
+      </div>
+      <DatosFiscales f={f} setF={setF} />
+      <div className="dos-columnas">
         <label>Plan
           <select value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value, limite_empleados: planes[e.target.value].limite ?? f.limite_empleados })}>
             {Object.entries(planes).map(([k, p]) => <option key={k} value={k}>{p.nombre}{p.limite ? ` (hasta ${p.limite})` : ''}</option>)}
@@ -301,6 +311,39 @@ function EditarCuenta({ empresa, planes, onCerrar, onGuardada }) {
           {error && <p className="error">{error}</p>}
           <div className="acciones">
             <button className="boton">Guardar</button>
+            <button type="button" className="boton-secundario" onClick={onCerrar}>Cancelar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function EditarFiscales({ empresa, onCerrar, onGuardada }) {
+  const [f, setF] = useState(() => Object.fromEntries(['nombre', ...Object.keys(FISCALES_VACIOS)].map((k) => [k, empresa[k] ?? ''])));
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  async function guardar(e) {
+    e.preventDefault();
+    setOcupado(true); setError(null);
+    try {
+      await plataforma.fiscales(empresa.id, f);
+      onGuardada(`${f.nombre}: datos para facturar guardados.`);
+    } catch (err) { setError(err.message); setOcupado(false); }
+  }
+
+  return (
+    <div className="modal-fondo" onClick={onCerrar}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Facturación de ${empresa.nombre}`}>
+        <header className="modal-cabeza"><h2>Facturación · {empresa.nombre}</h2><button className="cerrar" onClick={onCerrar} aria-label="Cerrar">×</button></header>
+        <form className="formulario" onSubmit={guardar}>
+          <label>Razón social (como en la constancia, sin «S.A. de C.V.»)<input required value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
+          <DatosFiscales f={f} setF={setF} />
+          <p className="tenue">El cambio queda en la bitácora de la empresa. Los convenios ya firmados conservan su texto.</p>
+          {error && <p className="error">{error}</p>}
+          <div className="acciones">
+            <button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
             <button type="button" className="boton-secundario" onClick={onCerrar}>Cancelar</button>
           </div>
         </form>
