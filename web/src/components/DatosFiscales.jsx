@@ -55,6 +55,8 @@ export default function DatosFiscales({ f, setF, conDomicilio = true, obligatori
       </div>
       <small className="tenue">El PDF se lee en este equipo y no se guarda: solo se guardan los datos de abajo.</small>
       {!obligatorio && !(f.rfc && f.regimen_fiscal && f.codigo_postal) && <p className="texto-alerta">Faltan datos para poder facturarte: lo más rápido es subir tu constancia.</p>}
+      {(() => { const cp = f.domicilio?.match(/C.?s?P.?s*(d{5})/i)?.[1]; return cp && f.codigo_postal && cp !== f.codigo_postal
+        && <p className="texto-alerta">El código postal ({f.codigo_postal}) no coincide con el del domicilio fiscal ({cp}). Para facturar vale el de la constancia: corrige el que esté mal.</p>; })()}
       {aviso && <p className="texto-alerta">{aviso}</p>}
       {error && <p className="error">{error}</p>}
       <div className="dos-columnas">

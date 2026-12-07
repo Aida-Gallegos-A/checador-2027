@@ -9,12 +9,13 @@ export default function Empresa({ onCambio, onAviso }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  const [listo, setListo] = useState(false);
 
   useEffect(() => { rh.empresa().then(setD).catch((e) => setError(e.message)); }, []);
 
   async function guardar(e) {
     e.preventDefault();
-    setOcupado(true); setError(null);
+    setOcupado(true); setError(null); setListo(false);
     try {
       const guardada = await rh.guardarEmpresa({
         nombre: d.nombre, rfc: d.rfc ?? '', regimen_fiscal: d.regimen_fiscal ?? '', codigo_postal: d.codigo_postal ?? '',
@@ -23,13 +24,14 @@ export default function Empresa({ onCambio, onAviso }) {
       });
       setD({ ...d, ...guardada });
       onCambio();
+      setListo(true);
       onAviso('Datos de la empresa guardados. Los convenios que se envíen desde ahora los incluyen; los ya firmados conservan su texto original.');
     } catch (err) { setError(err.message); }
     setOcupado(false);
   }
 
   if (!d) return <p>{error ?? 'Cargando…'}</p>;
-  const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
+  const set = (k) => (e) => { setListo(false); setD({ ...d, [k]: e.target.value }); };
   const prueba = d.prueba_hasta ? new Date(d.prueba_hasta).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
   return (
     <>
@@ -47,7 +49,7 @@ export default function Empresa({ onCambio, onAviso }) {
       <form className="formulario" onSubmit={guardar}>
         <label>Razón social (como en tu Constancia de Situación Fiscal)<input required value={d.nombre ?? ''} onChange={set('nombre')} /></label>
         <DatosFiscales f={{ rfc: d.rfc ?? '', regimen_fiscal: d.regimen_fiscal ?? '', codigo_postal: d.codigo_postal ?? '', regimen_capital: d.regimen_capital ?? '', correo_facturacion: d.correo_facturacion ?? '', domicilio: d.domicilio ?? '', nombre: d.nombre ?? '' }}
-          setF={(x) => setD({ ...d, ...x })} conDomicilio={false} obligatorio={false} />
+          setF={(x) => { setListo(false); setD({ ...d, ...x }); }} conDomicilio={false} obligatorio={false} />
         <label>Domicilio fiscal (también va en el aviso de privacidad)<textarea rows={2} value={d.domicilio ?? ''} onChange={set('domicilio')} placeholder="Calle, número, colonia, alcaldía o municipio, C.P., estado" /></label>
         <label>Correo para derechos ARCO<input type="email" value={d.correo_privacidad ?? ''} onChange={set('correo_privacidad')} placeholder="privacidad@empresa.mx" /></label>
         <label>Tolerancia de retardo (minutos)
@@ -63,7 +65,10 @@ export default function Empresa({ onCambio, onAviso }) {
           <small className="tenue">El registro siempre se guarda primero. El trabajador elige «Revisar y firmar» o «Más tarde»; si pospone, se le vuelve a mostrar en el siguiente registro.</small>
         </label>
         {error && <p className="error">{error}</p>}
-        <div className="acciones"><button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button></div>
+        <div className="acciones">
+          <button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
+          {listo && <span className="texto-ok" role="status">✓ Guardado</span>}
+        </div>
       </form>
     </section>
     </>
