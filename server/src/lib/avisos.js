@@ -14,6 +14,10 @@ export const EVENTOS = {
   jornada_abierta: { titulo: 'Jornada abierta', bitacora: false, tablet: false },
   comida_no_registrada: { titulo: 'Comida no registrada', bitacora: false, tablet: false },
   revision_resuelta: { titulo: 'Revisión resuelta', bitacora: false, tablet: false },
+  // Los que manda RH desde «Hoy»: quedan en la bitácora como constancia de que se le recordó.
+  recordatorio_comida: { titulo: 'Recordatorio de comida', bitacora: true, tablet: false },
+  recordatorio_salida: { titulo: 'Recordatorio de salida', bitacora: true, tablet: false },
+  recordatorio_entrada: { titulo: 'Recordatorio de entrada', bitacora: true, tablet: false },
 };
 export const ORDEN = ['push', 'correo', 'whatsapp_oficial'];
 
@@ -58,7 +62,7 @@ async function anotar(db, ctx, canal, estado, extra = {}) {
  * Avisa al trabajador. `texto` = { titulo, cuerpo, url } para push y correo; `whatsapp` = { plantilla, variables, boton }
  * solo si existe plantilla aprobada. Devuelve { canal, enviado }.
  */
-export async function avisar(db, { empresaId, empleado, evento, referencia = null, texto, whatsapp = null }) {
+export async function avisar(db, { empresaId, empleado, evento, referencia = null, texto, whatsapp = null, registradoPor = null }) {
   const def = EVENTOS[evento];
   if (!def) throw new Error(`Evento de aviso desconocido: ${evento}`);
   const ctx = { empresaId, empleado, evento, referencia, texto, whatsapp };
@@ -82,7 +86,11 @@ export async function avisar(db, { empresaId, empleado, evento, referencia = nul
   if (def.bitacora) {
     await db.transaction((tx) => agregarEvento(tx, {
       empresa_id: empresaId, empleado_id: empleado.id, clase: 'nota',
-      datos: { asunto: 'aviso_enviado', evento, referencia, canal: usado, resultado: ['tablet', null].includes(usado) ? 'pendiente' : 'enviado' },
+      datos: {
+        asunto: 'aviso_enviado', evento, referencia, canal: usado,
+        resultado: ['tablet', null].includes(usado) ? (def.tablet ? 'pendiente' : 'sin_canal') : 'enviado',
+        ...(registradoPor ? { registrado_por: registradoPor } : {}),
+      },
     })).catch((e) => console.error('Aviso sin bitácora:', e.message));
   }
   return { canal: usado, enviado: !['tablet', null].includes(usado) };

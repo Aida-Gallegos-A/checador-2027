@@ -155,6 +155,8 @@ CREATE TABLE IF NOT EXISTS sesiones (
 -- y minutos de tolerancia de la empresa: llegar dentro de la tolerancia no es retardo.
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS tolerancia_retardo_min int NOT NULL DEFAULT 15;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS hora_entrada text;
+-- Días de descanso fijos: números de día separados por coma (0 = domingo … 6 = sábado). NULL = sin días fijos (turnos rotativos).
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS dias_descanso text;
 
 -- ---------- Campo ----------
 CREATE TABLE IF NOT EXISTS sitios (

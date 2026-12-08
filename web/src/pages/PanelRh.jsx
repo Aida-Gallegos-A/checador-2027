@@ -7,11 +7,12 @@ import Empresa from './Empresa.jsx';
 import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
 import Campo from './Campo.jsx';
+import Hoy from './Hoy.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
 
-const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
+const SECCIONES = { resumen: 'Resumen', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar', firmada_con_cambios: 'Firmada · hubo cambios', desactualizada: 'Pendiente · hubo cambios' };
 const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'No enviado', pendiente: 'Pendiente: se le muestra al checar' };
@@ -134,6 +135,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
 
       <main className="panel-contenido">
         {seccion === 'resumen' && datos && <Resumen datos={datos} semana={semana} onCambio={recargar} onAviso={setAviso} />}
+        {seccion === 'hoy' && <Hoy onAviso={setAviso} />}
         {seccion === 'empleados' && <Empleados empresa={datos?.empresa} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'correcciones' && <Correcciones version={version} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'firmas' && semana && <Firmas semana={semana} version={version} onCambio={recargar} onAviso={setAviso} />}
@@ -322,6 +324,7 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     <td>{h(j.minutosTrabajados / 60)}</td>
                     <td>{lugaresDia(j.minutosPorLugar)}</td>
                     <td className="tenue">
+                      {j.dia_descanso && <span className="texto-alerta">Trabajó en su descanso (pago doble) · </span>}
                       {j.retardo_min && (j.justificacion
                         ? <span className="texto-ok" title={`Autorizó ${j.justificacion.autorizado_por}`}>Retardo {minutosTexto(j.retardo_min)} con permiso: “{j.justificacion.motivo}”</span>
                         : <span className="texto-alerta">Retardo {minutosTexto(j.retardo_min)}</span>)}

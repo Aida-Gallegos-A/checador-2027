@@ -78,6 +78,30 @@ export function normalizarHora(v) {
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
+// ---------- Días de descanso ----------
+
+/**
+ * Normaliza los días de descanso: arreglo de números (0 = domingo … 6 = sábado) o texto "0,6" → "0,6" ordenado.
+ * Vacío o null → null (sin días fijos). Algo inválido → undefined.
+ */
+export function normalizarDescanso(v) {
+  if (v === null || v === '' || (Array.isArray(v) && v.length === 0)) return null;
+  const lista = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : null;
+  if (!lista) return undefined;
+  const nums = lista.map((x) => (typeof x === 'string' ? x.trim() : x)).map(Number);
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 6)) return undefined;
+  return [...new Set(nums)].sort((a, b) => a - b).join(',');
+}
+
+/** Días de descanso guardados → Set de números, o null si no tiene días fijos. */
+export const diasDescanso = (texto) => (texto ? new Set(texto.split(',').map(Number)) : null);
+
+/** Día de la semana (0 = domingo) de una fecha local "AAAA-MM-DD". */
+export const diaDeSemana = (fecha) => new Date(`${fecha}T12:00:00Z`).getUTCDay();
+
+/** ¿Esa fecha es día de descanso del empleado? Sin días fijos → false. */
+export const esDescanso = (fecha, texto) => diasDescanso(texto)?.has(diaDeSemana(fecha)) ?? false;
+
 /**
  * Minutos de retardo de una entrada, contados desde la hora de entrada programada.
  * Llegar dentro de la tolerancia (p. ej. 15 min) no es retardo → null. Sin horario fijo → null.
@@ -313,6 +337,12 @@ export function alertasSemana(semana, nombre = 'El trabajador') {
   }
   if (semana.total >= regla.topeSemanal - 2 && semana.total <= regla.topeSemanal) {
     alertas.push({ nivel: 'media', codigo: 'cerca_tope', mensaje: `${nombre} lleva ${semana.total} de ${regla.topeSemanal} h esta semana` });
+  }
+  if (semana.diasDescansoTrabajados > 0) {
+    alertas.push({ nivel: 'alta', codigo: 'trabajo_en_descanso', mensaje: `${nombre} trabajó ${semana.diasDescansoTrabajados === 1 ? 'en su día' : `${semana.diasDescansoTrabajados} de sus días`} de descanso: se paga doble además de su salario (LFT art. 73)` });
+  }
+  if ((semana.diasDistintos ?? semana.dias) >= 7) {
+    alertas.push({ nivel: 'alta', codigo: 'sin_descanso', mensaje: `${nombre} trabajó los 7 días de la semana: la ley pide al menos un día de descanso por cada seis trabajados (LFT art. 69)` });
   }
   if (semana.incompletas > 0) {
     alertas.push({ nivel: 'media', codigo: 'salida_faltante', mensaje: `${nombre} tiene ${semana.incompletas} jornada(s) sin salida registrada` });

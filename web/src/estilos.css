@@ -461,3 +461,11 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 /* Escáner del QR de vinculación en Mi checador */
 .escaner { display: grid; gap: 0.8rem; }
 .escaner-video { width: 100%; max-width: 420px; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000; justify-self: center; }
+
+/* Panel RH · Hoy */
+.alerta-hoy { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; padding: 0.35rem 0.6rem; border-radius: 8px; border-left: 4px solid; margin-bottom: 0.35rem; font-size: 0.9rem; }
+.boton-chico { padding: 0.3em 0.75em; font-size: 0.82rem; }
+.avisos-hoy { display: block; margin-top: 0.2rem; }
+.dias-descanso { border: 0; padding: 0; margin: 0.5rem 0; }
+.dias-descanso legend { font-weight: 600; margin-bottom: 0.2rem; }
+.dias-descanso .chips { margin: 0.4rem 0; }

@@ -120,6 +120,8 @@ export const rh = {
   correcciones: () => pedir('GET', '/rh/correcciones', { headers: rhHeaders() }),
   solicitarCorreccion: (body) => pedir('POST', '/rh/correcciones', { body, headers: rhHeaders() }),
   decidir: (id, body) => pedir('POST', `/rh/correcciones/${id}/decidir`, { body, headers: rhHeaders() }),
+  hoy: () => pedir('GET', '/rh/hoy', { headers: rhHeaders() }),
+  recordar: (id, tipo) => pedir('POST', `/rh/hoy/${id}/recordar`, { body: { tipo }, headers: rhHeaders() }),
   justificar: (body) => pedir('POST', '/rh/justificaciones', { body, headers: rhHeaders() }),
   firmas: (semana) => pedir('GET', `/rh/firmas?semana=${semana}`, { headers: rhHeaders() }),
   enviarFirmas: (body) => pedir('POST', '/rh/firmas/enviar', { body, headers: rhHeaders() }),

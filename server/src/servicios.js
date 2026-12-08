@@ -1,7 +1,7 @@
 // Consultas de negocio sobre la bitácora. Todo estado (correcciones, firmas) se deriva de eventos.
 import {
-  alertasSemana, calcularJornadas, calcularSemana, checadasEfectivas,
-  fechaLocal, inicioDelDiaLocal, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
+  alertasSemana, calcularJornadas, calcularSemana, checadasEfectivas, COMIDA_MIN,
+  esDescanso, fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
 import { agregarEvento, jsonCanonico, sha256 } from './lib/cadena.js';
 import { VERSIONES_CAMPO_VIGENTES } from './documentos/convenio.js';
@@ -118,6 +118,7 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
       ...j,
       retardo_min: minutosDeRetardo(j.entrada, j.fecha, emp.hora_entrada, empresa.tolerancia_retardo_min, empresa.zona_horaria),
       justificacion: justificados.get(`${emp.id}|${j.fecha}`) ?? null,
+      dia_descanso: esDescanso(j.fecha, emp.dias_descanso),
     }));
     const semana = calcularSemana(jornadas, { anio, tipoJornada: emp.tipo_jornada });
     // Un retardo con permiso se sigue mostrando, pero no cuenta como incidencia.
@@ -125,6 +126,8 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     semana.retardos = conRetardo.length;
     semana.minutosRetardo = conRetardo.reduce((n, j) => n + j.retardo_min, 0);
     semana.retardosJustificados = jornadas.filter((j) => j.retardo_min && j.justificacion).length;
+    semana.diasDescansoTrabajados = new Set(jornadas.filter((j) => j.dia_descanso).map((j) => j.fecha)).size;
+    semana.diasDistintos = new Set(jornadas.map((j) => j.fecha)).size;
     const banderas = propios
       .filter((e) => fechaLocal(e.hora, empresa.zona_horaria) >= lunes && fechaLocal(e.hora, empresa.zona_horaria) <= domingo)
       .flatMap((e) => (e.datos.banderas ?? []).map((b) => ({ bandera: b, evento: e.id, hora: e.hora })));
@@ -168,7 +171,7 @@ export async function remotoUltimasSemanas(db, empresa, empleados, lunes, semana
 
 export async function empleadosActivos(db, empresaId) {
   const { rows } = await db.query(
-    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, sin_evidencia, activo
+    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, sin_evidencia, activo
        FROM empleados WHERE empresa_id = $1 AND activo ORDER BY nombre`,
     [empresaId],
   );
@@ -447,4 +450,107 @@ export async function resumenParaFirmar(db, resumenId) {
     codigo_hash: ultimoCodigo.datos.codigo_hash,
     codigo_expira: new Date(new Date(ultimoCodigo.hora_servidor).getTime() + 7 * 24 * 3600 * 1000),
   };
+}
+
+// ---------- Estado del día (vista «Hoy» de RH) ----------
+
+/** Recordatorios que RH puede mandar desde «Hoy». El texto es lo que ve el trabajador en su celular. */
+export const RECORDATORIOS_RH = {
+  comida: 'Recursos Humanos te recuerda tomar tu comida (al menos 30 minutos) y registrar tu salida y tu regreso.',
+  salida: 'Recursos Humanos te recuerda registrar tu salida si ya terminaste tu jornada.',
+  entrada: 'Recursos Humanos te recuerda registrar tu entrada si ya estás trabajando.',
+};
+
+/**
+ * Cómo va cada empleado activo hoy, sin abrir su ficha: estado, horas, comida y alertas.
+ * Solo lee la bitácora; los recordatorios los manda RH (o el aviso automático de cada hora).
+ */
+export async function estadoDelDia(db, empresa, ahora = new Date()) {
+  const zona = empresa.zona_horaria;
+  const hoy = fechaLocal(ahora, zona);
+  const empleados = await empleadosActivos(db, empresa.id);
+  if (!empleados.length) return { hoy, ahora, empleados: [] };
+  // La semana del día anterior también, para ver turnos nocturnos que empezaron ayer en otra semana.
+  const lunes = lunesDe(hoy);
+  const semanas = await semanasDeEmpleados(db, empresa, empleados, lunes);
+  const previas = lunesDe(sumarDias(hoy, -1)) !== lunes ? await semanasDeEmpleados(db, empresa, empleados, lunesDe(sumarDias(hoy, -1))) : [];
+  const { rows: ultimas } = await db.query(
+    `SELECT DISTINCT ON (empleado_id) empleado_id, hora, datos FROM bitacora
+      WHERE empresa_id = $1 AND clase IN ('checada', 'correccion_aprobada') AND hora > $2::timestamptz - interval '36 hours' AND hora <= $2
+      ORDER BY empleado_id, hora DESC, id DESC`,
+    [empresa.id, ahora],
+  );
+  const ultimaDe = new Map(ultimas.map((u) => [u.empleado_id, u]));
+  const { rows: avisos } = await db.query(
+    `SELECT DISTINCT ON (empleado_id, evento) empleado_id, evento, canal, estado, creado_en FROM mensajes
+      WHERE empresa_id = $1 AND evento IN ('recordatorio_comida', 'recordatorio_salida', 'recordatorio_entrada', 'jornada_abierta', 'comida_no_registrada')
+        AND (creado_en AT TIME ZONE $2)::date = $3::date
+      ORDER BY empleado_id, evento, id DESC`,
+    [empresa.id, zona, hoy],
+  );
+  const { rows: conPush } = await db.query(
+    `SELECT DISTINCT empleado_id FROM dispositivos WHERE empresa_id = $1 AND revocado_en IS NULL AND push_suscripcion IS NOT NULL`,
+    [empresa.id],
+  );
+  const notificaciones = new Set(conPush.map((x) => x.empleado_id));
+
+  const filas = semanas.map((s) => {
+    const emp = s.empleado;
+    const todas = [...(previas.find((p) => p.empleado.id === emp.id)?.jornadas ?? []), ...s.jornadas];
+    const j = [...todas].reverse().find((x) => x.incompleta || x.fecha === hoy) ?? null;
+    const ultima = ultimaDe.get(emp.id);
+    const tipo = j?.incompleta ? ultima?.datos.tipo : null;
+    const descansaHoy = esDescanso(hoy, emp.dias_descanso);
+    const estado = !j ? (descansaHoy ? 'descanso' : 'sin_registro') : !j.incompleta ? 'salio' : tipo === 'salida_comida' ? 'en_comida' : 'trabajando';
+    // Tramo abierto: se suma desde la última checada hasta ahora.
+    const abierto = estado === 'trabajando' && ultima ? Math.max(0, Math.round((ahora - new Date(ultima.hora)) / 60000)) : 0;
+    const trabajadoMin = (j?.minutosTrabajados ?? 0) + abierto;
+    const comidaMin = (j?.minutosComida ?? 0) + (estado === 'en_comida' && ultima ? Math.max(0, Math.round((ahora - new Date(ultima.hora)) / 60000)) : 0);
+    const diariaMin = (JORNADA_DIARIA[emp.tipo_jornada] ?? 8) * 60;
+
+    const alertas = [];
+    if (estado === 'sin_registro' && emp.hora_entrada) {
+      const [h, m] = emp.hora_entrada.split(':').map(Number);
+      const programada = inicioDelDiaLocal(hoy, zona).getTime() + (h * 60 + m) * 60000;
+      const tarde = Math.floor((ahora - programada) / 60000);
+      // Con días de descanso definidos, hoy le toca trabajar: la alerta sigue todo el día.
+      // Sin días fijos (turnos rotativos) solo durante su jornada: después puede ser que hoy descanse.
+      const vigente = emp.dias_descanso ? true : tarde < diariaMin;
+      if (tarde > (empresa.tolerancia_retardo_min ?? 0) && vigente) alertas.push({ codigo: 'no_ha_llegado', nivel: 'media', texto: `Entra a las ${emp.hora_entrada} y no ha registrado entrada`, recordatorio: 'entrada' });
+    }
+    if (estado === 'trabajando' && comidaMin < COMIDA_MIN && trabajadoMin >= 4 * 60) {
+      alertas.push({
+        codigo: comidaMin ? 'comida_corta' : 'sin_comida', nivel: trabajadoMin >= 5 * 60 ? 'alta' : 'media',
+        texto: comidaMin ? `Lleva ${Math.floor(trabajadoMin / 60)} h y su comida duró ${comidaMin} min` : `Lleva ${Math.floor(trabajadoMin / 60)} h sin salir a comer`,
+        recordatorio: 'comida',
+      });
+    }
+    if (descansaHoy && j) {
+      alertas.push({ codigo: 'trabaja_en_descanso', nivel: 'media', texto: 'Hoy es su día de descanso: si trabaja, se le paga doble además de su salario' });
+    }
+    if (j?.incompleta && trabajadoMin > diariaMin + 60) {
+      alertas.push({ codigo: 'jornada_larga', nivel: trabajadoMin > diariaMin + 120 ? 'alta' : 'media', texto: `Lleva más de ${Math.floor(trabajadoMin / 60)} h: ¿olvidó registrar su salida?`, recordatorio: 'salida' });
+    }
+
+    const propios = avisos.filter((a) => a.empleado_id === emp.id);
+    return {
+      empleado: { id: emp.id, numero: emp.numero, nombre: emp.nombre, puesto: emp.puesto, modalidad: emp.modalidad, hora_entrada: emp.hora_entrada, dias_descanso: emp.dias_descanso, telefono: emp.telefono },
+      estado,
+      desde: estado === 'trabajando' || estado === 'en_comida' ? ultima?.hora ?? null : null,
+      entrada: j?.entrada ?? null,
+      salida: j && !j.incompleta ? j.salida : null,
+      lugar: estado === 'trabajando' || estado === 'en_comida' ? lugarDe(ultima) : null,
+      trabajado_min: trabajadoMin,
+      comida_min: comidaMin,
+      retardo_min: j?.retardo_min ?? null,
+      retardo_con_permiso: !!(j?.retardo_min && j?.justificacion),
+      alertas,
+      notificaciones: notificaciones.has(emp.id),
+      // De RH (recordatorio_*) o automáticos de cada hora; «enviado» si salió por algún canal.
+      avisos_hoy: propios.map((a) => ({ evento: a.evento, por_rh: a.evento.startsWith('recordatorio_'), enviado: a.estado === 'aceptado', canal: a.canal, en: a.creado_en })),
+    };
+  });
+  const peso = (f) => (f.alertas.some((a) => a.nivel === 'alta') ? 0 : f.alertas.length ? 1 : { trabajando: 2, en_comida: 3, sin_registro: 4, salio: 5, descanso: 6 }[f.estado]);
+  filas.sort((a, b) => peso(a) - peso(b) || a.empleado.nombre.localeCompare(b.empleado.nombre, 'es'));
+  return { hoy, ahora, empleados: filas };
 }

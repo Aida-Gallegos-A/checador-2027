@@ -3,7 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import QRCode from 'qrcode';
 import { Router } from 'express';
 import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cadena.js';
-import { comidasPorRevisar, fechaLocal, normalizarHora, sumarDias } from '../lib/jornada.js';
+import { comidasPorRevisar, fechaLocal, normalizarDescanso, normalizarHora, sumarDias } from '../lib/jornada.js';
 import { enlace } from '../lib/whatsapp.js';
 import { avisar } from '../lib/avisos.js';
 import { leerFiscales } from '../lib/fiscal.js';
@@ -19,7 +19,7 @@ import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
 import {
   armarResumen, cupoEmpleados, firmasConCambios, firmasDeSemana, huellaResumen, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
-  justificarRetardo, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
+  estadoDelDia, justificarRetardo, RECORDATORIOS_RH, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
 
@@ -57,6 +57,33 @@ export function rutasRh(db) {
     const s = req.query.semana;
     return semanaActual(req.empresa, typeof s === 'string' && FECHA.test(s) ? s : undefined);
   };
+
+  // ---------- Hoy: cómo va cada empleado sin abrir su ficha ----------
+  r.get('/hoy', async (req, res) => {
+    res.json(await estadoDelDia(db, req.empresa));
+  });
+
+  // RH le recuerda algo al trabajador (comer, registrar salida o entrada). Sale por notificación de Mi checador.
+  r.post('/hoy/:id/recordar', async (req, res) => {
+    const tipo = req.body?.tipo;
+    if (!RECORDATORIOS_RH[tipo]) return res.status(400).json({ error: 'Recordatorio inválido' });
+    const { rows: [emp] } = await db.query(
+      `SELECT id, nombre, telefono FROM empleados WHERE id = $1 AND empresa_id = $2 AND activo`, [Number(req.params.id), req.empresa.id],
+    );
+    if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const evento = `recordatorio_${tipo}`;
+    // Un mismo recordatorio cada 15 minutos como máximo, para no saturar al trabajador.
+    const { rows: [reciente] } = await db.query(
+      `SELECT creado_en FROM mensajes WHERE empresa_id = $1 AND empleado_id = $2 AND evento = $3 AND creado_en > now() - interval '15 minutes' LIMIT 1`,
+      [req.empresa.id, emp.id, evento],
+    );
+    if (reciente) return res.status(429).json({ error: 'Ya se le envió este recordatorio hace menos de 15 minutos' });
+    const r2 = await avisar(db, {
+      empresaId: req.empresa.id, empleado: emp, evento, registradoPor: req.usuario.nombre,
+      texto: { titulo: req.empresa.nombre, cuerpo: RECORDATORIOS_RH[tipo], url: `${urlApp()}/#/mi` },
+    });
+    res.json({ enviado: r2.enviado, canal: r2.canal, telefono: r2.enviado ? null : emp.telefono ?? null });
+  });
 
   // ---------- Resumen ----------
   r.get('/resumen', async (req, res) => {
@@ -121,7 +148,7 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
 
   r.get('/empleados', async (req, res) => {
@@ -147,14 +174,15 @@ export function rutasRh(db) {
     try {
       const emp = await db.transaction(async (tx) => {
         const { rows: [e] } = await tx.query(
-          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${COLUMNAS_EMP}`,
+          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${COLUMNAS_EMP}`,
           [req.empresa.id, String(b.numero).trim(), b.nombre.trim(), limpio(b.puesto), normalizarTelefono(b.telefono),
-            b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), normalizarHora(b.hora_entrada) ?? null],
+            b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), normalizarHora(b.hora_entrada) ?? null,
+            b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : null],
         );
         await agregarEvento(tx, {
           empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
-          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, registrado_por: limpio(b.registrado_por) ?? 'RH' },
+          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
         });
         return e;
       });
@@ -191,6 +219,7 @@ export function rutasRh(db) {
         modalidad: b.modalidad ?? antes.modalidad,
         tipo_jornada: b.tipo_jornada ?? antes.tipo_jornada,
         hora_entrada: b.hora_entrada !== undefined ? normalizarHora(b.hora_entrada) ?? null : antes.hora_entrada,
+        dias_descanso: b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : antes.dias_descanso,
         activo: typeof b.activo === 'boolean' ? b.activo : antes.activo,
         sin_evidencia: typeof b.sin_evidencia === 'boolean' ? b.sin_evidencia : antes.sin_evidencia,
       };
@@ -199,9 +228,11 @@ export function rutasRh(db) {
       );
       if (Object.keys(cambios).length === 0) return antes;
       const { rows: [despues] } = await tx.query(
-        `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9, sin_evidencia = $10
+        `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9, sin_evidencia = $10,
+                dias_descanso = $11
           WHERE id = $1 AND empresa_id = $2 RETURNING ${COLUMNAS_EMP}`,
-        [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada, nuevo.sin_evidencia],
+        [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada, nuevo.sin_evidencia,
+          nuevo.dias_descanso],
       );
       const asunto = cambios.activo ? (nuevo.activo ? 'reactivacion_empleado' : 'baja_empleado') : 'cambio_empleado';
       await agregarEvento(tx, {
@@ -657,7 +688,7 @@ export function rutasRh(db) {
   r.get('/empleados/:id/semana', async (req, res) => {
     const lunes = lunesDeReq(req);
     const { rows: [emp] } = await db.query(
-      `SELECT id, numero, nombre, puesto, modalidad, tipo_jornada, hora_entrada FROM empleados WHERE id = $1 AND empresa_id = $2`,
+      `SELECT id, numero, nombre, puesto, modalidad, tipo_jornada, hora_entrada, dias_descanso FROM empleados WHERE id = $1 AND empresa_id = $2`,
       [Number(req.params.id), req.empresa.id],
     );
     if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
@@ -839,7 +870,7 @@ export function rutasRh(db) {
       [resumenId, req.empresa.id],
     );
     if (!resumen) return res.status(404).json({ error: 'Resumen no encontrado' });
-    const { rows: [emp] } = await db.query(`SELECT id, nombre, tipo_jornada, hora_entrada FROM empleados WHERE id = $1`, [resumen.empleado_id]);
+    const { rows: [emp] } = await db.query(`SELECT id, nombre, tipo_jornada, hora_entrada, dias_descanso FROM empleados WHERE id = $1`, [resumen.empleado_id]);
     const firmas = await firmasDeSemana(db, req.empresa, [emp], resumen.datos.semana);
     const estado = firmas.get(resumen.empleado_id);
     if (estado?.estado === 'desactualizada') return res.status(409).json({ error: 'Sus registros cambiaron después de enviarle este resumen: usa “Reenviar” para mandarle el actualizado.' });
@@ -875,10 +906,10 @@ export function rutasRh(db) {
     const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
     const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lineas = [
-      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'firma'],
+      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'firma'],
       ...semanas.map((s) => [
         s.empleado.numero, s.empleado.nombre, s.empleado.modalidad, lunes, s.semana.dias, s.semana.ordinarias,
-        s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo,
+        s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo, s.semana.diasDescansoTrabajados,
         firmas.get(s.empleado.id)?.estado ?? 'sin_enviar',
       ]),
     ];
@@ -927,6 +958,7 @@ function validarEmpleado(b, { alta }) {
   if (b.pin && !/^\d{4}$/.test(String(b.pin))) return 'El PIN debe tener 4 dígitos';
   if (b.telefono && normalizarTelefono(b.telefono) === undefined) return 'Teléfono inválido (10 dígitos, con o sin +52)';
   if (b.hora_entrada !== undefined && normalizarHora(b.hora_entrada) === undefined) return 'Hora de entrada inválida (por ejemplo 09:00)';
+  if (b.dias_descanso !== undefined && normalizarDescanso(b.dias_descanso) === undefined) return 'Días de descanso inválidos';
   return null;
 }
 

@@ -6,7 +6,16 @@ import CompartirEnlace from '../components/CompartirEnlace.jsx';
 import VincularCelular from '../components/VincularCelular.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
-const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', pin: '', enviar_convenio: true };
+const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', pin: '', enviar_convenio: true };
+// Lunes primero, como se lee la semana. El número es el día (0 = domingo).
+const DIAS = [[1, 'Lun', 'lunes'], [2, 'Mar', 'martes'], [3, 'Mié', 'miércoles'], [4, 'Jue', 'jueves'], [5, 'Vie', 'viernes'], [6, 'Sáb', 'sábado'], [0, 'Dom', 'domingo']];
+const listaDescanso = (t) => (t ? t.split(',').map(Number) : []);
+/** "0,6" → "sáb y dom" para la tabla. */
+const textoDescanso = (t) => {
+  const l = listaDescanso(t);
+  const n = DIAS.filter(([k]) => l.includes(k)).map(([, c]) => c.toLowerCase());
+  return n.length ? `descansa ${n.length > 1 ? `${n.slice(0, -1).join(', ')} y ${n.at(-1)}` : n[0]}` : 'sin días fijos de descanso';
+};
 const ESTADO_CONVENIO = { firmado: 'Firmado', pendiente: 'Pendiente', rechazado: 'Tiene dudas', sin_enviar: 'Sin enviar' };
 const CLASE_CONVENIO = { firmado: 'firmada', pendiente: 'pendiente', rechazado: 'objetada', sin_enviar: 'sin_enviar' };
 
@@ -41,7 +50,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       } else {
         await rh.editarEmpleado(d.id, {
           nombre: d.nombre, puesto: d.puesto, telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
-          hora_entrada: d.hora_entrada ?? '', sin_evidencia: Boolean(d.sin_evidencia),
+          hora_entrada: d.hora_entrada ?? '', dias_descanso: d.dias_descanso ?? '', sin_evidencia: Boolean(d.sin_evidencia),
         });
         await listo(`Cambios de ${d.nombre} guardados.`);
       }
@@ -158,7 +167,8 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                 <td>{e.numero}</td>
                 <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}<br /><span className="tenue">{e.puesto}</span></td>
                 <td>{MODALIDADES[e.modalidad]}</td>
-                <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}</td>
+                <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}
+                  <br /><span className="tenue">{textoDescanso(e.dias_descanso)}</span></td>
                 <td>{e.telefono ?? <span className="tenue">—</span>}</td>
                 <td>{e.activo && <>
                   {e.celular ? <span title={`Vinculado el ${new Date(e.celular.desde).toLocaleDateString('es-MX')}`}>{e.celular.descripcion}{e.celular.notificaciones ? ' · avisos' : ''}</span> : <span className="tenue">Sin celular</span>}
@@ -253,6 +263,24 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
         <input type="time" value={d.hora_entrada ?? ''} onChange={set('hora_entrada')} />
         <small className="tenue">Déjala vacía si no tiene horario fijo (turnos rotativos, campo): así no se le marcan retardos.</small>
       </label>
+      <fieldset className="dias-descanso">
+        <legend>Días de descanso</legend>
+        <div className="chips">
+          {DIAS.map(([k, corto, largo]) => {
+            const marcados = listaDescanso(d.dias_descanso);
+            const activo = marcados.includes(k);
+            return (
+              <button key={k} type="button" className={`chip ${activo ? 'activo' : ''}`} aria-pressed={activo} title={largo}
+                onClick={() => setForm({ ...form, datos: { ...d, dias_descanso: (activo ? marcados.filter((x) => x !== k) : [...marcados, k]).sort().join(',') } })}>
+                {corto}
+              </button>
+            );
+          })}
+        </div>
+        {listaDescanso(d.dias_descanso).length === 0
+          ? <small className="texto-alerta">Sin días fijos: la app no dará por hecho cuándo descansa (útil en turnos rotativos). Recuerda que la ley pide al menos un día de descanso por cada seis trabajados (LFT art. 69); si trabaja los 7 días de una semana, te avisaremos.</small>
+          : <small className="tenue">Ese día no se le marcan faltas ni retardos. Si trabaja en su descanso, te avisamos: se paga doble además de su salario (LFT art. 73).</small>}
+      </fieldset>
       {!alta && (
         <label className="casilla">
           <input type="checkbox" checked={Boolean(d.sin_evidencia)} onChange={(e) => setForm({ ...form, datos: { ...d, sin_evidencia: e.target.checked } })} />
