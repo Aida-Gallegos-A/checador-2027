@@ -9,7 +9,7 @@ import Equipo from './Equipo.jsx';
 import Campo from './Campo.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
-import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, rh, sumarDias, TIPOS } from '../api.js';
+import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
 
 const SECCIONES = { resumen: 'Resumen', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
@@ -206,7 +206,7 @@ function Resumen({ datos, semana, onCambio, onAviso }) {
 
       {detalle && (
         <DetalleEmpleado empleado={detalle} semana={semana} onCerrar={() => setDetalle(null)}
-          onCorreccion={() => { onCambio(); onAviso('Corrección solicitada. Queda pendiente de aprobación.'); }} />
+          onCorreccion={(texto) => { onCambio(); onAviso(texto ?? 'Corrección solicitada. Queda pendiente de aprobación.'); }} />
       )}
     </>
   );
@@ -259,8 +259,20 @@ const Estado = ({ estado }) => <span className={`estado estado-${estado}`}>{ESTA
 function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
   const [d, setD] = useState(null);
   const [form, setForm] = useState(null);
+  const [justificar, setJustificar] = useState(null); // { fecha, motivo, autorizado_por }
   const [error, setError] = useState(null);
   const [generando, setGenerando] = useState(false);
+
+  async function enviarJustificacion(e) {
+    e.preventDefault();
+    try {
+      await rh.justificar({ empleado_id: empleado.id, fecha: justificar.fecha, motivo: justificar.motivo, ...(justificar.autorizado_por.trim() ? { autorizado_por: justificar.autorizado_por.trim() } : {}) });
+      setJustificar(null);
+      setError(null);
+      onCorreccion('Retardo justificado. La hora real se conserva y ya no cuenta como incidencia.');
+      setD(await rh.semanaEmpleado(empleado.id, semana));
+    } catch (err) { setError(err.message); }
+  }
 
   async function descargarExpediente() {
     setGenerando(true);
@@ -310,7 +322,13 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     <td>{h(j.minutosTrabajados / 60)}</td>
                     <td>{lugaresDia(j.minutosPorLugar)}</td>
                     <td className="tenue">
-                      {j.retardo_min && <span className="texto-alerta">Retardo {minutosTexto(j.retardo_min)}{j.incidencias.length ? ' · ' : ''}</span>}
+                      {j.retardo_min && (j.justificacion
+                        ? <span className="texto-ok" title={`Autorizó ${j.justificacion.autorizado_por}`}>Retardo {minutosTexto(j.retardo_min)} con permiso: “{j.justificacion.motivo}”</span>
+                        : <span className="texto-alerta">Retardo {minutosTexto(j.retardo_min)}</span>)}
+                      {j.retardo_min && !j.justificacion && !justificar && (
+                        <> <button className="enlace" onClick={() => setJustificar({ fecha: j.fecha, motivo: '', autorizado_por: '' })}>Justificar (permiso)</button></>
+                      )}
+                      {j.retardo_min && j.incidencias.length ? ' · ' : ''}
                       {j.incidencias.join(', ').replaceAll('_', ' ')}
                     </td>
                   </tr>
@@ -318,6 +336,18 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                 {d.jornadas.length === 0 && <tr><td colSpan={6} className="tenue">Sin jornadas esta semana.</td></tr>}
               </tbody>
             </table>
+            {justificar && (
+              <form className="formulario" onSubmit={enviarJustificacion}>
+                <h3>Justificar el retardo del {fechaCorta(justificar.fecha)}</h3>
+                <p className="tenue">La hora real de entrada se conserva y solo se cuentan las horas que trabajó. El retardo queda como «con permiso» y no cuenta como incidencia. Queda constancia en la bitácora.</p>
+                <label>Motivo del permiso<input required maxLength={500} value={justificar.motivo} onChange={(e) => setJustificar({ ...justificar, motivo: e.target.value })} placeholder="Cita médica, avisó un día antes" /></label>
+                <label>Autorizó<input value={justificar.autorizado_por} onChange={(e) => setJustificar({ ...justificar, autorizado_por: e.target.value })} placeholder="Tu usuario (o escribe quién dio el permiso)" /></label>
+                <div className="acciones">
+                  <button className="boton">Justificar retardo</button>
+                  <button type="button" className="boton-secundario" onClick={() => setJustificar(null)}>Cancelar</button>
+                </div>
+              </form>
+            )}
 
             <h3>Registros (nada se borra)</h3>
             <ul className="registros">
@@ -380,15 +410,20 @@ function Correcciones({ version, onCambio, onAviso }) {
   const [lista, setLista] = useState(null);
   const [quien, setQuien] = useState(() => { try { return localStorage.getItem('checador.supervisor') ?? ''; } catch { return ''; } });
   const [error, setError] = useState(null);
+  const [comentarios, setComentarios] = useState({});
 
   useEffect(() => { rh.correcciones().then(setLista).catch((e) => setError(e.message)); }, [version]);
 
-  async function decidir(c, aprobar) {
+  async function decidir(c, aprobar, justificar = false) {
+    const comentario = (comentarios[c.id] ?? '').trim();
+    if (justificar && !comentario) { setError('Escribe en el comentario el motivo del permiso (por ejemplo, quién lo autorizó).'); return; }
     try { localStorage.setItem('checador.supervisor', quien); } catch { /* ignorar */ }
     try {
       // Sin nombre escrito, queda como quien decide el usuario con sesión abierta.
-      await rh.decidir(c.id, { aprobar, ...(quien.trim() ? { decidido_por: quien.trim() } : {}) });
-      onAviso(`Corrección ${aprobar ? 'aprobada' : 'rechazada'}. El registro original se conserva.`);
+      await rh.decidir(c.id, { aprobar, ...(justificar ? { justificar: true } : {}), ...(comentario ? { comentario } : {}), ...(quien.trim() ? { decidido_por: quien.trim() } : {}) });
+      onAviso(justificar
+        ? 'Permiso registrado. La hora real se conserva y el retardo ya no cuenta como incidencia.'
+        : `Corrección ${aprobar ? 'aprobada' : 'rechazada'}. El registro original se conserva.`);
       setError(null);
       onCambio();
     } catch (e) { setError(e.message); }
@@ -416,8 +451,16 @@ function Correcciones({ version, onCambio, onAviso }) {
               <div><span className="tenue">Corrección solicitada</span><p><strong>{TIPOS[c.tipo]} · {fechaHora(c.hora_propuesta)}</strong></p></div>
             </div>
             <p>“{c.motivo}”</p>
+            {c.tipo === 'entrada' && c.motivo === MOTIVO_PERMISO && (
+              <p className="nota-alerta">Dice que tenía permiso. Si es así, usa <strong>Justificar con permiso</strong>: conserva su hora real de entrada y el retardo no cuenta como incidencia. <em>Aprobar</em> cambiaría la hora a la que propone, como si hubiera trabajado desde entonces.</p>
+            )}
+            <label className="campo-comentario">Comentario {c.tipo === 'entrada' ? '(obligatorio para justificar)' : '(opcional)'}
+              <input maxLength={500} value={comentarios[c.id] ?? ''} onChange={(e) => setComentarios({ ...comentarios, [c.id]: e.target.value })}
+                placeholder={c.tipo === 'entrada' ? 'Permiso autorizado por… / Se revisó la cámara…' : 'Lo verá el trabajador'} />
+            </label>
             <div className="acciones">
               <button className="boton" onClick={() => decidir(c, true)}>Aprobar</button>
+              {c.tipo === 'entrada' && <button className="boton-secundario" onClick={() => decidir(c, false, true)}>Justificar con permiso</button>}
               <button className="boton-secundario" onClick={() => decidir(c, false)}>Rechazar</button>
             </div>
           </article>
@@ -429,7 +472,8 @@ function Correcciones({ version, onCambio, onAviso }) {
           <li key={c.id}>
             <span>{c.empleado}</span>
             <span>{TIPOS[c.tipo]} {fechaHora(c.hora_propuesta)}</span>
-            <span className="tenue">Pidió {c.solicitado_por} · {c.estado} por {c.decision?.por} el {fechaHora(c.decision?.en)}</span>
+            <span className="tenue">Pidió {c.solicitado_por} · {c.decision?.justificada ? 'permiso registrado (hora real conservada)' : c.estado} por {c.decision?.por} el {fechaHora(c.decision?.en)}
+              {c.decision?.comentario && <> · “{c.decision.comentario}”</>}</span>
           </li>
         ))}
         {decididas.length === 0 && <li className="tenue">Sin historial todavía.</li>}

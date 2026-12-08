@@ -19,7 +19,7 @@ import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
 import {
   armarResumen, cupoEmpleados, firmasConCambios, firmasDeSemana, huellaResumen, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
-  remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
+  justificarRetardo, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
 
@@ -687,11 +687,25 @@ export function rutasRh(db) {
     res.status(201).json({ id: r2.id, estado: 'pendiente' });
   });
 
+  // Retardo con permiso: la hora real no cambia, pero el retardo deja de contar como incidencia.
+  r.post('/justificaciones', async (req, res) => {
+    const { empleado_id, fecha, motivo, autorizado_por, registrado_por } = req.body ?? {};
+    const r2 = await db.transaction((tx) => justificarRetardo(tx, req.empresa, {
+      empleadoId: empleado_id, fecha, motivo, autorizadoPor: autorizado_por, registradoPor: registrado_por,
+    }));
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.status(201).json({ evento: r2.evento.id });
+  });
+
+  // aprobar: aplica la hora propuesta. justificar (con aprobar=false): conserva la hora real y deja el retardo con permiso.
   r.post('/correcciones/:id/decidir', async (req, res) => {
-    const { aprobar, decidido_por, comentario = null } = req.body ?? {};
+    const { aprobar, decidido_por, justificar = false } = req.body ?? {};
+    const comentario = typeof req.body?.comentario === 'string' && req.body.comentario.trim() ? req.body.comentario.trim().slice(0, 500) : null;
     if (typeof aprobar !== 'boolean' || !decidido_por?.trim()) {
       return res.status(400).json({ error: 'aprobar (true/false) y decidido_por son obligatorios' });
     }
+    if (justificar && aprobar) return res.status(400).json({ error: 'Justificar conserva la hora real: no se puede junto con aprobar' });
+    if (justificar && !comentario) return res.status(400).json({ error: 'Escribe el motivo del permiso para justificar el retardo' });
     const id = Number(req.params.id);
     const resultado = await db.transaction(async (tx) => {
       // Bloquea la cadena primero para que dos personas no decidan la misma corrección a la vez.
@@ -708,6 +722,21 @@ export function rutasRh(db) {
       );
       if (ya) return { status: 409, body: { error: 'Esta corrección ya fue decidida' } };
 
+      let justificacion = null;
+      if (justificar) {
+        if (sol.datos.tipo !== 'entrada') return { status: 400, body: { error: 'Solo se justifica el retardo de una entrada' } };
+        // El día es el del registro original (si lo hay); si no, el de la hora propuesta.
+        const { rows: [orig] } = sol.datos.reemplaza
+          ? await tx.query(`SELECT hora FROM bitacora WHERE id = $1 AND empresa_id = $2`, [sol.datos.reemplaza, req.empresa.id])
+          : { rows: [] };
+        const fecha = fechaLocal(orig?.hora ?? sol.hora, req.empresa.zona_horaria);
+        const j = await justificarRetardo(tx, req.empresa, {
+          empleadoId: sol.empleado_id, fecha, motivo: comentario, autorizadoPor: decidido_por, registradoPor: decidido_por, correccionId: id,
+        });
+        if (j.error) return { status: j.status, body: { error: j.error } };
+        justificacion = j.evento.id;
+      }
+
       const evento = await agregarEvento(tx, {
         empresa_id: req.empresa.id,
         empleado_id: sol.empleado_id,
@@ -721,17 +750,24 @@ export function rutasRh(db) {
           solicitado_por: sol.datos.solicitado_por,
           decidido_por: decidido_por.trim(),
           comentario,
+          ...(justificacion ? { justificada: true, justificacion } : {}),
           banderas: [],
         },
       });
-      return { status: 200, body: { id, estado: aprobar ? 'aprobada' : 'rechazada', evento: evento.id }, aviso: { empleado_id: sol.empleado_id, aprobar } };
+      return {
+        status: 200,
+        body: { id, estado: aprobar ? 'aprobada' : 'rechazada', justificada: !!justificacion, evento: evento.id },
+        aviso: { empleado_id: sol.empleado_id, aprobar, justificada: !!justificacion },
+      };
     });
     if (resultado.aviso) {
       const { rows: [emp] } = await db.query(`SELECT id, nombre, telefono FROM empleados WHERE id = $1 AND empresa_id = $2`, [resultado.aviso.empleado_id, req.empresa.id]);
       if (emp) {
         await avisar(db, {
           empresaId: req.empresa.id, empleado: emp, evento: 'revision_resuelta', referencia: id,
-          texto: { titulo: req.empresa.nombre, cuerpo: resultado.aviso.aprobar ? 'RH aprobó tu solicitud de revisión.' : 'RH revisó tu solicitud y no la aprobó. Consulta el detalle en Mis registros.', url: `${urlApp()}/#/mi` },
+          texto: { titulo: req.empresa.nombre, cuerpo: resultado.aviso.aprobar ? 'RH aprobó tu solicitud de revisión.'
+            : resultado.aviso.justificada ? 'RH registró tu permiso: tu hora de entrada se conserva y el retardo no cuenta como incidencia.'
+              : 'RH revisó tu solicitud y no la aprobó. Consulta el detalle en Mis registros.', url: `${urlApp()}/#/mi` },
         });
       }
     }

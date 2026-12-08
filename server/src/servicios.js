@@ -54,10 +54,59 @@ async function eventosDeJornada(db, empresa, desde, hasta, empleadoId = null) {
   return rows;
 }
 
+/**
+ * Retardos justificados (permiso autorizado por RH) en un rango de fechas locales.
+ * Son constancias en la bitácora: la hora real de la checada no cambia; el retardo deja de contar como incidencia.
+ * Devuelve un Map "empleado_id|fecha" → { evento, motivo, autorizado_por, registrado_por }.
+ */
+export async function justificacionesDe(db, empresaId, desde, hasta, empleadoId = null) {
+  const { rows } = await db.query(
+    `SELECT id, empleado_id, datos FROM bitacora
+      WHERE empresa_id = $1 AND clase = 'nota' AND datos->>'asunto' = 'retardo_justificado'
+        AND datos->>'fecha' >= $2 AND datos->>'fecha' <= $3
+        AND ($4::int IS NULL OR empleado_id = $4)
+      ORDER BY id`,
+    [empresaId, desde, hasta, empleadoId],
+  );
+  return new Map(rows.map((r) => [`${r.empleado_id}|${r.datos.fecha}`, {
+    evento: r.id, motivo: r.datos.motivo, autorizado_por: r.datos.autorizado_por, registrado_por: r.datos.registrado_por ?? null,
+  }]));
+}
+
+/**
+ * Deja constancia de que RH autorizó el retardo de un día (permiso). Debe ir dentro de una transacción.
+ * No toca ninguna checada: la hora real se conserva y las horas trabajadas siguen siendo las reales.
+ * Devuelve { evento } o { status, error }.
+ */
+export async function justificarRetardo(tx, empresa, { empleadoId, fecha, motivo, autorizadoPor, registradoPor, correccionId = null }) {
+  const limpio = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const m = limpio(motivo);
+  const quien = limpio(autorizadoPor) ?? limpio(registradoPor);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha))) return { status: 400, error: 'Fecha inválida' };
+  if (fecha > fechaLocal(new Date(), empresa.zona_horaria)) return { status: 400, error: 'No se puede justificar un día futuro' };
+  if (!m) return { status: 400, error: 'Escribe el motivo del permiso' };
+  if (m.length > 500) return { status: 400, error: 'El motivo es demasiado largo (máximo 500 caracteres)' };
+  if (!quien) return { status: 400, error: 'Indica quién autorizó el permiso' };
+  const { rows: [emp] } = await tx.query(`SELECT id FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(empleadoId), empresa.id]);
+  if (!emp) return { status: 404, error: 'Empleado no encontrado' };
+  const ya = await justificacionesDe(tx, empresa.id, fecha, fecha, emp.id);
+  if (ya.size) return { status: 409, error: 'Ese día ya tiene el retardo justificado' };
+  const evento = await agregarEvento(tx, {
+    empresa_id: empresa.id, empleado_id: emp.id, clase: 'nota',
+    datos: {
+      asunto: 'retardo_justificado', fecha, motivo: m, autorizado_por: quien, registrado_por: limpio(registradoPor) ?? quien,
+      ...(correccionId ? { correccion_id: correccionId } : {}),
+    },
+  });
+  return { evento };
+}
+
 /** Calcula la semana (lunes a domingo) de cada empleado indicado. */
 export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
   const domingo = sumarDias(lunes, 6);
-  const eventos = await eventosDeJornada(db, empresa, lunes, domingo, empleados.length === 1 ? empleados[0].id : null);
+  const unSolo = empleados.length === 1 ? empleados[0].id : null;
+  const eventos = await eventosDeJornada(db, empresa, lunes, domingo, unSolo);
+  const justificados = await justificacionesDe(db, empresa.id, lunes, domingo, unSolo);
   // SIMULAR_ANIO permite enseñar en una demo cómo se verá la semana con el tope de otro año.
   const anio = Number(process.env.SIMULAR_ANIO) || Number(lunes.slice(0, 4));
 
@@ -66,12 +115,16 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     const checadas = checadasEfectivas(propios);
     const { jornadas: todas, sueltas } = calcularJornadas(checadas, empresa.zona_horaria);
     const jornadas = todas.filter((j) => j.fecha >= lunes && j.fecha <= domingo).map((j) => ({
-      ...j, retardo_min: minutosDeRetardo(j.entrada, j.fecha, emp.hora_entrada, empresa.tolerancia_retardo_min, empresa.zona_horaria),
+      ...j,
+      retardo_min: minutosDeRetardo(j.entrada, j.fecha, emp.hora_entrada, empresa.tolerancia_retardo_min, empresa.zona_horaria),
+      justificacion: justificados.get(`${emp.id}|${j.fecha}`) ?? null,
     }));
     const semana = calcularSemana(jornadas, { anio, tipoJornada: emp.tipo_jornada });
-    const conRetardo = jornadas.filter((j) => j.retardo_min);
+    // Un retardo con permiso se sigue mostrando, pero no cuenta como incidencia.
+    const conRetardo = jornadas.filter((j) => j.retardo_min && !j.justificacion);
     semana.retardos = conRetardo.length;
     semana.minutosRetardo = conRetardo.reduce((n, j) => n + j.retardo_min, 0);
+    semana.retardosJustificados = jornadas.filter((j) => j.retardo_min && j.justificacion).length;
     const banderas = propios
       .filter((e) => fechaLocal(e.hora, empresa.zona_horaria) >= lunes && fechaLocal(e.hora, empresa.zona_horaria) <= domingo)
       .flatMap((e) => (e.datos.banderas ?? []).map((b) => ({ bandera: b, evento: e.id, hora: e.hora })));
@@ -263,7 +316,7 @@ export async function listarCorrecciones(db, empresaId, estado) {
     original: r.datos.reemplaza ? { id: r.datos.reemplaza, tipo: r.tipo_original, hora: r.hora_original } : null,
     estado: r.decision === 'correccion_aprobada' ? 'aprobada' : r.decision === 'correccion_rechazada' ? 'rechazada' : 'pendiente',
     decision: r.decision_id
-      ? { evento: r.decision_id, por: r.datos_decision.decidido_por, en: r.decidida_en, comentario: r.datos_decision.comentario ?? null }
+      ? { evento: r.decision_id, por: r.datos_decision.decidido_por, en: r.decidida_en, comentario: r.datos_decision.comentario ?? null, justificada: r.datos_decision.justificada === true }
       : null,
   }));
   return estado ? lista.filter((c) => c.estado === estado) : lista;
@@ -298,6 +351,8 @@ export function armarResumen(s, zona) {
       fecha: j.fecha, entrada: horaLocal(j.entrada, zona), salida: horaLocal(j.salida, zona),
       comida_min: j.minutosComida, trabajado_min: j.minutosTrabajados, retardo_min: j.retardo_min ?? null,
       incompleta: j.incompleta, corregida: j.checadas.some((id) => corregidas.has(id)),
+      // Solo si lo hay: así no cambia la huella de las semanas ya enviadas sin permisos.
+      ...(j.retardo_min && j.justificacion ? { retardo_con_permiso: true } : {}),
     })),
   };
 }

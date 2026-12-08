@@ -88,7 +88,8 @@ export const kiosco = {
 function pedirK(ruta, body) { return pedir('POST', ruta, { body, headers: { 'x-kiosco-token': tokens.kiosco() } }); }
 
 /** Motivos frecuentes para pedir revisión de una checada. */
-export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar'];
+export const MOTIVO_PERMISO = 'Tenía permiso para llegar tarde';
+export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar', MOTIVO_PERMISO];
 
 export const rh = {
   respaldos: () => pedir('GET', '/rh/respaldos', { headers: rhHeaders() }),
@@ -119,6 +120,7 @@ export const rh = {
   correcciones: () => pedir('GET', '/rh/correcciones', { headers: rhHeaders() }),
   solicitarCorreccion: (body) => pedir('POST', '/rh/correcciones', { body, headers: rhHeaders() }),
   decidir: (id, body) => pedir('POST', `/rh/correcciones/${id}/decidir`, { body, headers: rhHeaders() }),
+  justificar: (body) => pedir('POST', '/rh/justificaciones', { body, headers: rhHeaders() }),
   firmas: (semana) => pedir('GET', `/rh/firmas?semana=${semana}`, { headers: rhHeaders() }),
   enviarFirmas: (body) => pedir('POST', '/rh/firmas/enviar', { body, headers: rhHeaders() }),
   recordar: (id) => pedir('POST', `/rh/firmas/${id}/recordar`, { headers: rhHeaders() }),

@@ -210,6 +210,7 @@ export function rutasYo(db) {
         hora_entrada: t.hora_entrada,
         tolerancia_min: req.empresa.tolerancia_retardo_min,
         retardo_min: jornadaHoy?.retardo_min ?? null,
+        retardo_con_permiso: !!(jornadaHoy?.retardo_min && jornadaHoy?.justificacion),
       },
       semana: {
         lunes: s.lunes, total: s.semana.total, tope: s.semana.regla.topeSemanal,
@@ -414,6 +415,7 @@ export function rutasYo(db) {
       revisiones: correcciones.map((c) => ({
         id: c.id, tipo: c.tipo, hora_propuesta: c.hora_propuesta, motivo: c.motivo, estado: c.estado,
         original: c.original ? { tipo: c.original.tipo, hora: c.original.hora } : null, comentario: c.decision?.comentario ?? null,
+        justificada: c.decision?.justificada ?? false,
       })),
     });
   });

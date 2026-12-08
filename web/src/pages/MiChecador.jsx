@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
 import {
-  ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
+  ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVO_PERMISO, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
 } from '../api.js';
 import { listar } from '../cola.js';
 import MiCampo, { SIGUIENTES, useCola } from './MiCampo.jsx';
@@ -36,12 +36,15 @@ function MisRegistros({ version }) {
   const cargar = useCallback(() => yo.registros().then(setD).catch((e) => setError(e.message)), []);
   useEffect(() => { if (abierto) cargar(); }, [abierto, version, cargar]);
 
+  const conPermiso = !!(form?.reemplaza && form.tipo === 'entrada' && form.motivo === MOTIVO_PERMISO);
+
   async function enviar(e) {
     e.preventDefault();
     setOcupado(true); setError(null);
     try {
       await yo.correccion({
-        reemplaza: form.reemplaza ?? null, tipo: form.tipo, fecha: form.fecha, hora_local: form.hora_local,
+        // Con permiso la hora no se cambia: RH solo justifica el retardo.
+        reemplaza: form.reemplaza ?? null, tipo: form.tipo, fecha: form.fecha, hora_local: conPermiso ? form.hora_original : form.hora_local,
         motivo: form.motivo === 'otro' ? form.otro : form.motivo,
       });
       setForm(null);
@@ -85,13 +88,14 @@ function MisRegistros({ version }) {
               </label>
             </div>
           )}
-          <label>Hora correcta<input type="time" required value={form.hora_local} onChange={(e) => setForm({ ...form, hora_local: e.target.value })} /></label>
+          {!conPermiso && <label>Hora correcta<input type="time" required value={form.hora_local} onChange={(e) => setForm({ ...form, hora_local: e.target.value })} /></label>}
           <label>¿Qué pasó?
             <select value={form.motivo} onChange={(e) => setForm({ ...form, motivo: e.target.value })}>
               {MOTIVOS_REVISION.map((m) => <option key={m} value={m}>{m}</option>)}
               <option value="otro">Otro motivo</option>
             </select>
           </label>
+          {conPermiso && <p className="tenue">Tu hora de entrada ({form.hora_original}) se queda como está. RH revisará tu permiso y, si lo confirma, el retardo no contará como incidencia.</p>}
           {form.motivo === 'otro' && <input required maxLength={300} value={form.otro} onChange={(e) => setForm({ ...form, otro: e.target.value })} placeholder="Cuéntanos qué pasó" />}
           {error && <p className="error">{error}</p>}
           <div className="acciones">
@@ -115,7 +119,7 @@ function MisRegistros({ version }) {
             <span className="tenue">{r.corregido ? 'Corregido por RH' : r.revision_pendiente ? 'Revisión pendiente' : ''}</span>
             {!r.revision_pendiente && !form && (
               <button className="enlace" onClick={() => setForm({
-                reemplaza: r.id, tipo: r.tipo, fecha: f, hora_local: horaInput(r.hora), motivo: MOTIVOS_REVISION[0], otro: '',
+                reemplaza: r.id, tipo: r.tipo, fecha: f, hora_local: horaInput(r.hora), hora_original: horaInput(r.hora), motivo: MOTIVOS_REVISION[0], otro: '',
               })}>Pedir revisión</button>
             )}
           </li>
@@ -131,7 +135,9 @@ function MisRegistros({ version }) {
               <li key={r.id}>
                 <span>{TIPOS[r.tipo]} {r.original ? `${hora(r.original.hora)} → ` : ''}{hora(r.hora_propuesta)}</span>
                 <span className="tenue">{fechaCorta(new Date(r.hora_propuesta).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }))} · “{r.motivo}”</span>
-                <span className={`estado estado-${r.estado === 'aprobada' ? 'firmada' : r.estado === 'rechazada' ? 'objetada' : 'pendiente'}`}>{ESTADO_REVISION[r.estado]}</span>
+                <span className={`estado estado-${r.estado === 'aprobada' || r.justificada ? 'firmada' : r.estado === 'rechazada' ? 'objetada' : 'pendiente'}`}>{r.justificada ? 'Permiso registrado' : ESTADO_REVISION[r.estado]}</span>
+                {r.justificada && <span className="tenue">Tu hora real se conserva y el retardo no cuenta como incidencia.</span>}
+                {r.comentario && <span className="tenue">RH: “{r.comentario}”</span>}
               </li>
             ))}
           </ul>
@@ -371,7 +377,10 @@ function Checador({ onDesvincular }) {
           </>
         ) : null}
         {!ultimaReal && !sinSenal && (d.avisos ?? []).map((a) => <p key={a} className="nota-alerta">{AVISOS[a]}</p>)}
-        {d.hoy.retardo_min && (
+        {d.hoy.retardo_min && d.hoy.retardo_con_permiso && (
+          <p className="tenue">Hoy llegaste {minutosTexto(d.hoy.retardo_min)} tarde con permiso registrado por RH: no cuenta como retardo.</p>
+        )}
+        {d.hoy.retardo_min && !d.hoy.retardo_con_permiso && (
           <p className="nota-alerta">Hoy tu entrada quedó con <strong>retardo de {minutosTexto(d.hoy.retardo_min)}</strong> (entras a las {d.hoy.hora_entrada}, con {d.hoy.tolerancia_min} min de tolerancia).
             ¿No es correcto? Pide revisión en "Mis registros".</p>
         )}
