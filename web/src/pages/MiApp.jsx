@@ -91,8 +91,8 @@ export function PorFirmar({ onAbierto }) {
   );
 }
 
-const esIos = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
-const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+export const esIos = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
+export const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const llave = (b64) => { const p = '='.repeat((4 - (b64.length % 4)) % 4); const s = atob((b64 + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
 
 /** Notificaciones: solo aparece si el servidor tiene llaves VAPID. En iPhone requiere tener la app instalada. */
@@ -163,6 +163,7 @@ export function Instalar() {
           <li>Abre esta página en <strong>Safari</strong>.</li>
           <li>Toca <strong>Compartir</strong> (el cuadro con la flecha hacia arriba).</li>
           <li>Elige <strong>Agregar a pantalla de inicio</strong> y luego <strong>Agregar</strong>.</li>
+          <li>Abre Codiwork desde el ícono: en iPhone te pedirá vincularte otra vez. Pide a RH un QR nuevo y toca <strong>Escanear el QR</strong> dentro de la app.</li>
         </ol>
       </section>
     );

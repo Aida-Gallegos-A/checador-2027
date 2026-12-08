@@ -9,7 +9,8 @@ import {
 } from '../api.js';
 import { listar } from '../cola.js';
 import MiCampo, { SIGUIENTES, useCola } from './MiCampo.jsx';
-import { Instalar, Notificaciones, PorFirmar } from './MiApp.jsx';
+import { esIos, instalada, Instalar, Notificaciones, PorFirmar } from './MiApp.jsx';
+import EscanearQr from '../components/EscanearQr.jsx';
 
 // Último estado conocido (solo campo), para poder registrar sin señal aunque se cierre la app.
 const COPIA = 'checador.estado_campo';
@@ -167,6 +168,13 @@ export default function MiChecador() {
 
 function Activar({ onListo, error: errorInicial = null }) {
   const [paso, setPaso] = useState('qr');
+  const [escaneando, setEscaneando] = useState(false);
+  // Escaneado dentro de la app: se vincula aquí mismo (en iPhone, la app de inicio no comparte datos con Safari).
+  const conQr = useCallback(async (token) => {
+    setEscaneando(false); setError(null); setOcupado(true);
+    try { onListo((await yo.vincular(token)).token); } catch (err) { setError(err.message); }
+    setOcupado(false);
+  }, [onListo]);
   const [conWhatsapp, setConWhatsapp] = useState(false);
   useEffect(() => { yo.opciones().then((o) => setConWhatsapp(o.whatsapp)).catch(() => {}); }, []);
   const [telefono, setTelefono] = useState('');
@@ -191,11 +199,20 @@ function Activar({ onListo, error: errorInicial = null }) {
         <section className="formulario">
           <h1>Activa Mi checador</h1>
           {error && <p className="error">{error}</p>}
-          <ol className="pasos-qr">
-            <li>Pide a Recursos Humanos que te muestre tu <strong>código QR</strong> en su pantalla.</li>
-            <li>Ábrelo con la <strong>cámara de tu celular</strong> (apunta al código y toca el enlace que aparece).</li>
-            <li>Listo: este celular queda vinculado. Ahí verás lo que tienes por firmar y, si trabajas a distancia, registrarás tu jornada.</li>
-          </ol>
+          {escaneando ? <EscanearQr onToken={conQr} onCancelar={() => setEscaneando(false)} /> : (
+            <>
+              <ol className="pasos-qr">
+                <li>Pide a Recursos Humanos que te muestre tu <strong>código QR</strong> en su pantalla.</li>
+                <li>Toca <strong>Escanear el QR</strong> y apunta la cámara al código.</li>
+                <li>Listo: queda vinculado aquí. Verás lo que tienes por firmar y, si trabajas a distancia, registrarás tu jornada.</li>
+              </ol>
+              <button type="button" className="boton" disabled={ocupado} onClick={() => setEscaneando(true)}>{ocupado ? 'Vinculando…' : 'Escanear el QR'}</button>
+              {esIos() && !instalada() && (
+                <p className="nota-alerta">¿Tienes iPhone y quieres Codiwork en tu pantalla de inicio? Agrégalo primero (Compartir → Agregar a pantalla de inicio),
+                  ábrelo desde el ícono y escanea el QR ahí. Si lo vinculas aquí en Safari, el ícono no lo sabrá y te lo volverá a pedir.</p>
+              )}
+            </>
+          )}
           <p className="tenue">El código sirve una sola vez y vence en 10 minutos. Si ya tenías otro celular vinculado, ese deja de funcionar.</p>
           {conWhatsapp && <button type="button" className="enlace" onClick={() => setPaso('telefono')}>Activar con un código</button>}
           <p className="aviso-corto">Tu empresa es responsable de tus datos de jornada; verás su aviso al entrar. Sobre Codiwork: <a href="#/privacidad" target="_blank" rel="noreferrer">aviso de privacidad</a>.</p>

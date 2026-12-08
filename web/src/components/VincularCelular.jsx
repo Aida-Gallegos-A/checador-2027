@@ -23,7 +23,8 @@ export default function VincularCelular({ empleado, onCerrar }) {
         {!d && !error && <p>Generando…</p>}
         {d && (resta > 0 ? (
           <>
-            <p>Que {empleado.nombre.split(' ')[0]} apunte la <strong>cámara de su celular</strong> a este código y toque el enlace que aparece.</p>
+            <p>Que {empleado.nombre.split(' ')[0]} abra <strong>Mi checador</strong> en su celular, toque <strong>Escanear el QR</strong> y apunte a este código.
+              (También sirve la cámara del celular, pero en iPhone queda vinculado en Safari y no en el ícono de la pantalla de inicio).</p>
             {/* SVG generado por el servidor (librería qrcode), sin datos del usuario más que el enlace */}
             <div className="qr-vincular" dangerouslySetInnerHTML={{ __html: d.qr }} />
             <p className="tenue">Sirve una sola vez y vence en {Math.floor(resta / 60)}:{String(resta % 60).padStart(2, '0')} min.
