@@ -160,7 +160,7 @@ export function rutasYo(db) {
     const token = req.get('x-dispositivo-token');
     if (!token) return res.status(401).json({ error: 'Activa Mi checador con tu celular' });
     const { rows: [d] } = await db.query(
-      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada, e.sin_evidencia
+      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada, e.dias_descanso, e.fecha_ingreso, e.creado_en, e.sin_evidencia
          FROM dispositivos d JOIN empleados e ON e.id = d.empleado_id
         WHERE d.token_hash = $1 AND d.revocado_en IS NULL AND e.activo`,
       [hashToken(token)],

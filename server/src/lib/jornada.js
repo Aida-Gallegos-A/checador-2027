@@ -341,6 +341,12 @@ export function alertasSemana(semana, nombre = 'El trabajador') {
   if (semana.diasDescansoTrabajados > 0) {
     alertas.push({ nivel: 'alta', codigo: 'trabajo_en_descanso', mensaje: `${nombre} trabajó ${semana.diasDescansoTrabajados === 1 ? 'en su día' : `${semana.diasDescansoTrabajados} de sus días`} de descanso: se paga doble además de su salario (LFT art. 73)` });
   }
+  if (semana.festivosTrabajados > 0) {
+    alertas.push({ nivel: 'alta', codigo: 'trabajo_en_festivo', mensaje: `${nombre} trabajó en ${semana.festivosTrabajados === 1 ? 'un día festivo' : `${semana.festivosTrabajados} días festivos`}: se paga doble además de su salario (LFT art. 75)` });
+  }
+  if (semana.faltasPorValidar > 0) {
+    alertas.push({ nivel: 'media', codigo: 'faltas_por_validar', mensaje: `${nombre} tiene ${semana.faltasPorValidar === 1 ? 'un día' : `${semana.faltasPorValidar} días`} sin registro por validar: ¿falta, permiso, vacaciones o incapacidad?` });
+  }
   if ((semana.diasDistintos ?? semana.dias) >= 7) {
     alertas.push({ nivel: 'alta', codigo: 'sin_descanso', mensaje: `${nombre} trabajó los 7 días de la semana: la ley pide al menos un día de descanso por cada seis trabajados (LFT art. 69)` });
   }

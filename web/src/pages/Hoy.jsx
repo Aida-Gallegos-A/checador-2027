@@ -1,6 +1,7 @@
 // Panel de RH · Hoy: cómo va cada empleado en este momento, sin abrir su ficha, y recordatorios al trabajador.
 import { useCallback, useEffect, useState } from 'react';
 import { hora, LUGARES, MODALIDADES, minutosTexto, rh } from '../api.js';
+import Incidencia from '../components/Incidencia.jsx';
 
 const ESTADO = {
   trabajando: { texto: 'Trabajando', clase: 'estado-firmada' },
@@ -8,19 +9,28 @@ const ESTADO = {
   salio: { texto: 'Ya salió', clase: 'estado-sin_enviar' },
   sin_registro: { texto: 'Sin registro hoy', clase: 'estado-sin_enviar' },
   descanso: { texto: 'Descanso', clase: 'estado-sin_enviar' },
+  vacaciones: { texto: 'Vacaciones', clase: 'estado-nom' },
+  incapacidad: { texto: 'Incapacidad', clase: 'estado-nom' },
+  permiso: { texto: 'Permiso', clase: 'estado-nom' },
+  falta: { texto: 'Falta', clase: 'estado-objetada' },
+  festivo: { texto: 'Festivo', clase: 'estado-sin_enviar' },
+  falta_por_validar: { texto: 'Falta por validar', clase: 'estado-objetada' },
 };
+const AUSENTE = new Set(['sin_registro', 'descanso', 'vacaciones', 'incapacidad', 'permiso', 'falta', 'festivo', 'falta_por_validar']);
 const RECORDAR = { comida: 'Recordar comida', salida: 'Recordar salida', entrada: 'Recordar entrada' };
 const AVISO = {
   recordatorio_comida: 'comida', recordatorio_salida: 'salida', recordatorio_entrada: 'entrada',
   comida_no_registrada: 'comida (automático)', jornada_abierta: 'jornada abierta (automático)',
 };
-const FILTROS = { todos: 'Todos', alertas: 'Con alerta', trabajando: 'Trabajando', en_comida: 'En comida', sin_registro: 'Sin registro', salio: 'Ya salieron', descanso: 'Descansan hoy' };
+const FILTROS = { todos: 'Todos', alertas: 'Con alerta', trabajando: 'Trabajando', en_comida: 'En comida', sin_registro: 'Sin registro', falta_por_validar: 'Faltas por validar', salio: 'Ya salieron', ausentes: 'Vacaciones y permisos', descanso: 'Descansan hoy' };
+const AUSENCIA_CONOCIDA = new Set(['vacaciones', 'incapacidad', 'permiso', 'falta', 'festivo']);
 
 export default function Hoy({ onAviso }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState(null);
   const [filtro, setFiltro] = useState('todos');
   const [enviando, setEnviando] = useState(null);
+  const [incidencia, setIncidencia] = useState(null); // { empleado, tipo }
 
   const cargar = useCallback(() => rh.hoy().then((x) => { setD(x); setError(null); }).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -45,7 +55,7 @@ export default function Hoy({ onAviso }) {
   const filas = d.empleados;
   const cuenta = (e) => filas.filter((f) => f.estado === e).length;
   const conAlerta = filas.filter((f) => f.alertas.length).length;
-  const visibles = filas.filter((f) => filtro === 'todos' || (filtro === 'alertas' ? f.alertas.length : f.estado === filtro));
+  const visibles = filas.filter((f) => filtro === 'todos' || (filtro === 'alertas' ? f.alertas.length : filtro === 'ausentes' ? AUSENCIA_CONOCIDA.has(f.estado) : f.estado === filtro));
 
   return (
     <>
@@ -56,6 +66,8 @@ export default function Hoy({ onAviso }) {
         <Indicador titulo="En comida" valor={cuenta('en_comida')} />
         <Indicador titulo="Ya salieron" valor={cuenta('salio')} />
         <Indicador titulo="Sin registro hoy" valor={cuenta('sin_registro')} />
+        <Indicador titulo="Faltas por validar" valor={cuenta('falta_por_validar')} alerta={cuenta('falta_por_validar') > 0} />
+        <Indicador titulo="Vacaciones y permisos" valor={filas.filter((f) => AUSENCIA_CONOCIDA.has(f.estado)).length} />
         <Indicador titulo="Descansan hoy" valor={cuenta('descanso')} />
         <Indicador titulo="Con alerta" valor={conAlerta} alerta={conAlerta > 0} />
       </div>
@@ -79,17 +91,21 @@ export default function Hoy({ onAviso }) {
                     <span className={`estado ${ESTADO[f.estado].clase}`}>{ESTADO[f.estado].texto}</span>
                     {f.desde && <><br /><small className="tenue">desde las {hora(f.desde)}{f.lugar && f.lugar !== 'oficina' ? ` · ${LUGARES[f.lugar] ?? f.lugar}` : ''}</small></>}
                     {f.salida && <><br /><small className="tenue">a las {hora(f.salida)}</small></>}
+                    {f.ausencia?.motivo && AUSENCIA_CONOCIDA.has(f.estado) && <><br /><small className="tenue">{f.ausencia.motivo}</small></>}
                   </td>
                   <td>
                     {f.entrada ? hora(f.entrada) : '—'}
                     {f.retardo_min && <><br /><small className={f.retardo_con_permiso ? 'texto-ok' : 'texto-alerta'}>{f.retardo_con_permiso ? 'con permiso' : `retardo ${minutosTexto(f.retardo_min)}`}</small></>}
                   </td>
-                  <td>{['sin_registro', 'descanso'].includes(f.estado) ? '—' : minutosTexto(f.trabajado_min)}</td>
-                  <td>{['sin_registro', 'descanso'].includes(f.estado) ? '—' : f.comida_min ? minutosTexto(f.comida_min) : <span className="tenue">sin comida</span>}</td>
+                  <td>{AUSENTE.has(f.estado) ? '—' : minutosTexto(f.trabajado_min)}</td>
+                  <td>{AUSENTE.has(f.estado) ? '—' : f.comida_min ? minutosTexto(f.comida_min) : <span className="tenue">sin comida</span>}</td>
                   <td>
                     {f.alertas.map((a) => (
                       <div key={a.codigo} className={`alerta-hoy nivel-${a.nivel}`}>
                         <span>{a.texto}</span>
+                        {a.clasificar && (
+                          <button className="boton boton-chico" onClick={() => setIncidencia({ empleado: f.empleado, tipo: 'falta_injustificada' })}>Clasificar</button>
+                        )}
                         {a.recordatorio && (
                           <button className="boton-secundario boton-chico" disabled={enviando === `${f.empleado.id}-${a.recordatorio}`} onClick={() => recordar(f, a.recordatorio)}>
                             {enviando === `${f.empleado.id}-${a.recordatorio}` ? 'Enviando…' : RECORDAR[a.recordatorio]}
@@ -98,12 +114,15 @@ export default function Hoy({ onAviso }) {
                       </div>
                     ))}
                     {f.alertas.length === 0 && <span className="tenue">Sin alertas</span>}
+                    {!AUSENCIA_CONOCIDA.has(f.estado) && (
+                      <small className="avisos-hoy"><button className="enlace" onClick={() => setIncidencia({ empleado: f.empleado, tipo: 'vacaciones' })}>Registrar vacaciones o incidencia</button></small>
+                    )}
                     {f.avisos_hoy.length > 0 && (
                       <small className="tenue avisos-hoy">
                         Avisos de hoy: {f.avisos_hoy.map((a) => `${AVISO[a.evento] ?? a.evento} ${hora(a.en)}${a.enviado ? '' : ' (no le llegó)'}`).join(' · ')}
                       </small>
                     )}
-                    {!f.notificaciones && !['salio', 'descanso'].includes(f.estado) && <small className="tenue avisos-hoy">Sin notificaciones activas en su celular</small>}
+                    {!f.notificaciones && ['trabajando', 'en_comida', 'sin_registro'].includes(f.estado) && <small className="tenue avisos-hoy">Sin notificaciones activas en su celular</small>}
                   </td>
                 </tr>
               ))}
@@ -112,6 +131,11 @@ export default function Hoy({ onAviso }) {
           </table>
         </div>
       </section>
+      {incidencia && (
+        <Incidencia empleado={incidencia.empleado} tipo={incidencia.tipo} fecha={d.hoy}
+          onCerrar={() => setIncidencia(null)}
+          onListo={async (texto) => { setIncidencia(null); onAviso(texto); await cargar(); }} />
+      )}
     </>
   );
 }

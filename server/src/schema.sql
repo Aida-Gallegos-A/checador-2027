@@ -157,6 +157,8 @@ ALTER TABLE empresas ADD COLUMN IF NOT EXISTS tolerancia_retardo_min int NOT NUL
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS hora_entrada text;
 -- Días de descanso fijos: números de día separados por coma (0 = domingo … 6 = sábado). NULL = sin días fijos (turnos rotativos).
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS dias_descanso text;
+-- Fecha de ingreso (AAAA-MM-DD): antigüedad para el saldo de vacaciones (LFT art. 76).
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS fecha_ingreso text;
 
 -- ---------- Campo ----------
 CREATE TABLE IF NOT EXISTS sitios (

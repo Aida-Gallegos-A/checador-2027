@@ -1,12 +1,12 @@
 // Alta, cambios, PIN y baja de empleados. Cada movimiento queda en la bitácora.
 import { useEffect, useState } from 'react';
-import { MODALIDADES, rh } from '../api.js';
+import { fechaCorta, MODALIDADES, rh } from '../api.js';
 import ImportarEmpleados from './ImportarEmpleados.jsx';
 import CompartirEnlace from '../components/CompartirEnlace.jsx';
 import VincularCelular from '../components/VincularCelular.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
-const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', pin: '', enviar_convenio: true };
+const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', fecha_ingreso: '', pin: '', enviar_convenio: true };
 // Lunes primero, como se lee la semana. El número es el día (0 = domingo).
 const DIAS = [[1, 'Lun', 'lunes'], [2, 'Mar', 'martes'], [3, 'Mié', 'miércoles'], [4, 'Jue', 'jueves'], [5, 'Vie', 'viernes'], [6, 'Sáb', 'sábado'], [0, 'Dom', 'domingo']];
 const listaDescanso = (t) => (t ? t.split(',').map(Number) : []);
@@ -50,7 +50,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
       } else {
         await rh.editarEmpleado(d.id, {
           nombre: d.nombre, puesto: d.puesto, telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
-          hora_entrada: d.hora_entrada ?? '', dias_descanso: d.dias_descanso ?? '', sin_evidencia: Boolean(d.sin_evidencia),
+          hora_entrada: d.hora_entrada ?? '', dias_descanso: d.dias_descanso ?? '', fecha_ingreso: d.fecha_ingreso ?? '', sin_evidencia: Boolean(d.sin_evidencia),
         });
         await listo(`Cambios de ${d.nombre} guardados.`);
       }
@@ -168,7 +168,8 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                 <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}<br /><span className="tenue">{e.puesto}</span></td>
                 <td>{MODALIDADES[e.modalidad]}</td>
                 <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}
-                  <br /><span className="tenue">{textoDescanso(e.dias_descanso)}</span></td>
+                  <br /><span className="tenue">{textoDescanso(e.dias_descanso)}</span>
+                  {e.activo && <><br /><span className={e.vacaciones?.disponibles < 0 ? 'texto-alerta' : 'tenue'}>{e.vacaciones ? `vacaciones: ${e.vacaciones.disponibles} días` : 'sin fecha de ingreso'}</span></>}</td>
                 <td>{e.telefono ?? <span className="tenue">—</span>}</td>
                 <td>{e.activo && <>
                   {e.celular ? <span title={`Vinculado el ${new Date(e.celular.desde).toLocaleDateString('es-MX')}`}>{e.celular.descripcion}{e.celular.notificaciones ? ' · avisos' : ''}</span> : <span className="tenue">Sin celular</span>}
@@ -224,6 +225,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
               <button className="cerrar" onClick={() => setForm(null)} aria-label="Cerrar">×</button>
             </header>
             <FormEmpleado form={form} setForm={setForm} onSubmit={guardar} error={error} />
+            {form.modo === 'editar' && <SaldoVacaciones empleado={form.datos} onCambio={cargar} onAviso={onAviso} />}
           </div>
         </div>
       )}
@@ -259,6 +261,10 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
           </select>
         </label>
       </div>
+      <label>Fecha de ingreso (para su antigüedad y vacaciones)
+        <input type="date" value={d.fecha_ingreso ?? ''} max={new Date().toLocaleDateString('en-CA')} onChange={set('fecha_ingreso')} />
+        <small className="tenue">Con ella se calculan los días de vacaciones que le tocan según la ley (12 el primer año y suben con la antigüedad).</small>
+      </label>
       <label>Hora de entrada (para calcular retardos)
         <input type="time" value={d.hora_entrada ?? ''} onChange={set('hora_entrada')} />
         <small className="tenue">Déjala vacía si no tiene horario fijo (turnos rotativos, campo): así no se le marcan retardos.</small>
@@ -305,5 +311,59 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
         <button type="button" className="boton-secundario" onClick={() => setForm(null)}>Cancelar</button>
       </div>
     </form>
+  );
+}
+
+/** Saldo de vacaciones del empleado y ajuste (por ejemplo, días que ya tomó antes de usar el sistema). */
+function SaldoVacaciones({ empleado, onCambio, onAviso }) {
+  const [v, setV] = useState(null);
+  const [ajuste, setAjuste] = useState(null); // { disponibles, motivo }
+  const [error, setError] = useState(null);
+  useEffect(() => { rh.vacaciones(empleado.id).then(setV).catch((e) => setError(e.message)); }, [empleado.id]);
+
+  async function guardar(e) {
+    e.preventDefault();
+    try {
+      const r = await rh.ajustarVacaciones(empleado.id, { disponibles: Number(ajuste.disponibles), motivo: ajuste.motivo });
+      setV({ ...v, saldo: r.vacaciones });
+      setAjuste(null);
+      onAviso(`Saldo de vacaciones de ${empleado.nombre}: ${r.vacaciones.disponibles} días. El ajuste quedó en la bitácora.`);
+      onCambio();
+    } catch (err) { setError(err.message); }
+  }
+
+  if (error) return <p className="error">{error}</p>;
+  if (!v) return null;
+  const s = v.saldo;
+  return (
+    <section className="tarjeta saldo-vacaciones">
+      <h3>Vacaciones</h3>
+      {!s ? <p className="tenue">Captura su fecha de ingreso y guarda para calcular su saldo.</p> : (
+        <>
+          <p><strong className={s.disponibles < 0 ? 'texto-alerta' : ''}>{s.disponibles} días disponibles</strong>
+            <span className="tenue"> · {s.anios} {s.anios === 1 ? 'año cumplido' : 'años cumplidos'}: ganó {s.ganados}{s.ajuste ? `, ajuste ${s.ajuste > 0 ? '+' : ''}${s.ajuste}` : ''}, tomó {s.tomados}{s.programados ? `, programados ${s.programados}` : ''}</span></p>
+          <p className="tenue">El {fechaCorta(s.proximo.fecha)} cumple {s.anios + 1} {s.anios + 1 === 1 ? 'año' : 'años'} y se le suman {s.proximo.dias} días (LFT art. 76).</p>
+          {v.vacaciones.length > 0 && (
+            <ul className="registros">
+              {v.vacaciones.slice(0, 5).map((x) => <li key={x.id}><span>{x.desde === x.hasta ? fechaCorta(x.desde) : `${fechaCorta(x.desde)} al ${fechaCorta(x.hasta)}`}</span><span className="tenue">{x.motivo ?? ''}</span></li>)}
+            </ul>
+          )}
+          {!ajuste ? (
+            <button className="enlace" onClick={() => setAjuste({ disponibles: String(s.disponibles), motivo: '' })}>Ajustar saldo (por ejemplo, días que ya tomó antes de Codiwork)</button>
+          ) : (
+            <form className="formulario" onSubmit={guardar}>
+              <div className="dos-columnas">
+                <label>Días disponibles hoy<input type="number" required value={ajuste.disponibles} onChange={(e) => setAjuste({ ...ajuste, disponibles: e.target.value })} /></label>
+                <label>Motivo<input required value={ajuste.motivo} onChange={(e) => setAjuste({ ...ajuste, motivo: e.target.value })} placeholder="Saldo al empezar a usar Codiwork" /></label>
+              </div>
+              <div className="acciones">
+                <button className="boton">Guardar saldo</button>
+                <button type="button" className="boton-secundario" onClick={() => setAjuste(null)}>Cancelar</button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+    </section>
   );
 }

@@ -114,8 +114,13 @@ test('«Hoy»: en su día de descanso sale como «Descanso» y sin alerta de ent
   assert.equal(hugo.estado, 'descanso');
   assert.equal(hugo.alertas.length, 0);
   const iris = r.empleados.find((f) => f.empleado.numero === '13');
-  assert.equal(iris.estado, 'sin_registro');
-  // Con días de descanso definidos, la alerta de entrada sigue todo el día (pasada la tolerancia de 15 min).
+  // Entra a las 00:00: pasada la tolerancia se avisa; a las 2 h sin registro es falta por validar (presencial).
   const minutosDelDia = (Date.now() - inicioDelDiaLocal(hoy, ZONA).getTime()) / 60000;
-  if (minutosDelDia > 20) assert.equal(iris.alertas[0]?.codigo, 'no_ha_llegado');
+  if (minutosDelDia > 125) {
+    assert.equal(iris.estado, 'falta_por_validar');
+    assert.equal(iris.alertas[0]?.codigo, 'falta_por_validar');
+  } else if (minutosDelDia > 20 && minutosDelDia < 115) {
+    assert.equal(iris.estado, 'sin_registro');
+    assert.equal(iris.alertas[0]?.codigo, 'no_ha_llegado');
+  }
 });

@@ -8,9 +8,10 @@ import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
 import Campo from './Campo.jsx';
 import Hoy from './Hoy.jsx';
+import Incidencia from '../components/Incidencia.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
-import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
+import { AUSENCIAS, ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
 
 const SECCIONES = { resumen: 'Resumen', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
@@ -281,6 +282,17 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
   const [d, setD] = useState(null);
   const [form, setForm] = useState(null);
   const [justificar, setJustificar] = useState(null); // { fecha, motivo, autorizado_por }
+  const [incidencia, setIncidencia] = useState(null); // { fecha, tipo }
+
+  async function cancelarIncidencia(a) {
+    const motivo = prompt(`¿Por qué se cancela «${AUSENCIAS[a.tipo]}»? (queda en la bitácora; no se borra)`);
+    if (motivo === null) return;
+    try {
+      await rh.cancelarIncidencia(a.incidencia, { motivo });
+      onCorreccion('Incidencia cancelada. Queda la constancia en la bitácora.');
+      setD(await rh.semanaEmpleado(empleado.id, semana));
+    } catch (err) { setError(err.message); }
+  }
   const [error, setError] = useState(null);
   const [generando, setGenerando] = useState(false);
 
@@ -344,6 +356,7 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     <td>{lugaresDia(j.minutosPorLugar)}</td>
                     <td className="tenue">
                       {j.dia_descanso && <span className="texto-alerta">Trabajó en su descanso (pago doble) · </span>}
+                      {j.festivo && <span className="texto-alerta">Trabajó en festivo: {j.festivo} (pago doble) · </span>}
                       {j.retardo_min && (j.justificacion
                         ? <span className="texto-ok" title={`Autorizó ${j.justificacion.autorizado_por}`}>Retardo {minutosTexto(j.retardo_min)} con permiso: “{j.justificacion.motivo}”</span>
                         : <span className="texto-alerta">Retardo {minutosTexto(j.retardo_min)}</span>)}
@@ -355,9 +368,30 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     </td>
                   </tr>
                 ))}
-                {d.jornadas.length === 0 && <tr><td colSpan={6} className="tenue">Sin jornadas esta semana.</td></tr>}
+                {(d.ausencias ?? []).filter((a) => !a.trabajo).map((a) => (
+                  <tr key={`a-${a.fecha}`} className="fila-ausencia">
+                    <td>{fechaCorta(a.fecha)}</td>
+                    <td colSpan={4}>
+                      <span className={`estado ${a.tipo === 'falta_por_validar' || a.tipo === 'falta_injustificada' ? 'estado-objetada' : 'estado-nom'}`}>{AUSENCIAS[a.tipo]}</span>
+                      {(a.motivo || a.nombre) && <span className="tenue"> {a.motivo ?? a.nombre}</span>}
+                    </td>
+                    <td>
+                      {a.tipo === 'falta_por_validar' && <button className="enlace" onClick={() => setIncidencia({ fecha: a.fecha, tipo: 'falta_injustificada' })}>Clasificar</button>}
+                      {a.incidencia && <button className="enlace" onClick={() => cancelarIncidencia(a)}>Cancelar</button>}
+                    </td>
+                  </tr>
+                ))}
+                {d.jornadas.length === 0 && !(d.ausencias ?? []).length && <tr><td colSpan={6} className="tenue">Sin jornadas esta semana.</td></tr>}
               </tbody>
             </table>
+            <button className="boton-secundario" onClick={() => {
+              const hoyMX = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+              setIncidencia({ fecha: hoyMX >= semana && hoyMX <= sumarDias(semana, 6) ? hoyMX : semana, tipo: 'vacaciones' });
+            }}>Registrar vacaciones o incidencia</button>
+            {incidencia && (
+              <Incidencia empleado={empleado} fecha={incidencia.fecha} tipo={incidencia.tipo} onCerrar={() => setIncidencia(null)}
+                onListo={async (texto) => { setIncidencia(null); onCorreccion(texto); setD(await rh.semanaEmpleado(empleado.id, semana)); }} />
+            )}
             {justificar && (
               <form className="formulario" onSubmit={enviarJustificacion}>
                 <h3>Justificar el retardo del {fechaCorta(justificar.fecha)}</h3>

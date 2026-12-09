@@ -19,7 +19,7 @@ import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
 import {
   armarResumen, cupoEmpleados, firmasConCambios, firmasDeSemana, huellaResumen, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
-  estadoDelDia, justificarRetardo, RECORDATORIOS_RH, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
+  estadoDelDia, incidenciasDe, justificarRetardo, RECORDATORIOS_RH, registrarIncidencia, saldosVacaciones, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
 
@@ -57,6 +57,81 @@ export function rutasRh(db) {
     const s = req.query.semana;
     return semanaActual(req.empresa, typeof s === 'string' && FECHA.test(s) ? s : undefined);
   };
+
+  // ---------- Incidencias: faltas, vacaciones, incapacidades y permisos ----------
+  r.get('/incidencias', async (req, res) => {
+    const desde = FECHA.test(String(req.query.desde)) ? req.query.desde : sumarDias(fechaLocal(new Date(), req.empresa.zona_horaria), -31);
+    const hasta = FECHA.test(String(req.query.hasta)) ? req.query.hasta : sumarDias(desde, 400);
+    const empleado = req.query.empleado_id ? Number(req.query.empleado_id) : null;
+    res.json(await incidenciasDe(db, req.empresa.id, desde, hasta, empleado));
+  });
+
+  r.post('/incidencias', async (req, res) => {
+    const b = req.body ?? {};
+    const r2 = await db.transaction((tx) => registrarIncidencia(tx, req.empresa, {
+      empleadoId: b.empleado_id, tipo: b.tipo, desde: b.desde, hasta: b.hasta, motivo: b.motivo, registradoPor: b.registrado_por,
+    }));
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    const { rows: [emp] } = await db.query(`SELECT id, dias_descanso, fecha_ingreso FROM empleados WHERE id = $1`, [r2.evento.empleado_id]);
+    const saldo = (await saldosVacaciones(db, req.empresa, [emp], fechaLocal(new Date(), req.empresa.zona_horaria))).get(emp.id);
+    res.status(201).json({ id: r2.evento.id, dias: r2.dias, vacaciones: saldo });
+  });
+
+  // Cancelar no borra: deja otra constancia que la anula.
+  r.post('/incidencias/:id/cancelar', async (req, res) => {
+    const id = Number(req.params.id);
+    const r2 = await db.transaction(async (tx) => {
+      const { rows: [inc] } = await tx.query(
+        `SELECT id, empleado_id FROM bitacora WHERE id = $1 AND empresa_id = $2 AND clase = 'nota' AND datos->>'asunto' = 'incidencia'`, [id, req.empresa.id],
+      );
+      if (!inc) return { status: 404, error: 'Incidencia no encontrada' };
+      const { rows: [ya] } = await tx.query(
+        `SELECT 1 FROM bitacora WHERE empresa_id = $1 AND clase = 'nota' AND datos->>'asunto' = 'incidencia_cancelada' AND (datos->>'incidencia_id')::int = $2`, [req.empresa.id, id],
+      );
+      if (ya) return { status: 409, error: 'Ya estaba cancelada' };
+      await agregarEvento(tx, {
+        empresa_id: req.empresa.id, empleado_id: inc.empleado_id, clase: 'nota',
+        datos: { asunto: 'incidencia_cancelada', incidencia_id: id, motivo: limpio(req.body?.motivo), registrado_por: limpio(req.body?.registrado_por) ?? 'RH' },
+      });
+      return { ok: true };
+    });
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.json({ cancelada: id });
+  });
+
+  // Saldo de vacaciones y su historial.
+  r.get('/empleados/:id/vacaciones', async (req, res) => {
+    const { rows: [emp] } = await db.query(
+      `SELECT id, nombre, dias_descanso, fecha_ingreso FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(req.params.id), req.empresa.id],
+    );
+    if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const hoy = fechaLocal(new Date(), req.empresa.zona_horaria);
+    const saldo = (await saldosVacaciones(db, req.empresa, [emp], hoy)).get(emp.id);
+    const tomadas = emp.fecha_ingreso
+      ? (await incidenciasDe(db, req.empresa.id, emp.fecha_ingreso, '9999-12-31', emp.id)).filter((i) => i.tipo === 'vacaciones').reverse()
+      : [];
+    res.json({ saldo, vacaciones: tomadas });
+  });
+
+  // RH deja el saldo en lo que realmente tiene hoy (p. ej. al empezar a usar el sistema). Queda el ajuste en la bitácora.
+  r.post('/empleados/:id/vacaciones/ajuste', async (req, res) => {
+    const deseado = Number(req.body?.disponibles);
+    if (!Number.isInteger(deseado) || Math.abs(deseado) > 400) return res.status(400).json({ error: 'Indica los días disponibles (número entero)' });
+    const { rows: [emp] } = await db.query(
+      `SELECT id, dias_descanso, fecha_ingreso FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(req.params.id), req.empresa.id],
+    );
+    if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
+    if (!emp.fecha_ingreso) return res.status(400).json({ error: 'Primero captura su fecha de ingreso' });
+    const hoy = fechaLocal(new Date(), req.empresa.zona_horaria);
+    const antes = (await saldosVacaciones(db, req.empresa, [emp], hoy)).get(emp.id);
+    const dias = deseado - antes.disponibles;
+    if (dias === 0) return res.json({ vacaciones: antes });
+    await db.transaction((tx) => agregarEvento(tx, {
+      empresa_id: req.empresa.id, empleado_id: emp.id, clase: 'nota',
+      datos: { asunto: 'vacaciones_ajuste', dias, antes: antes.disponibles, despues: deseado, motivo: limpio(req.body?.motivo), registrado_por: limpio(req.body?.registrado_por) ?? 'RH' },
+    }));
+    res.json({ vacaciones: (await saldosVacaciones(db, req.empresa, [emp], hoy)).get(emp.id) });
+  });
 
   // ---------- Hoy: cómo va cada empleado sin abrir su ficha ----------
   r.get('/hoy', async (req, res) => {
@@ -148,7 +223,7 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
 
   r.get('/empleados', async (req, res) => {
@@ -160,7 +235,8 @@ export function rutasRh(db) {
          FROM empleados WHERE empresa_id = $1 ORDER BY activo DESC, nombre`,
       [req.empresa.id],
     );
-    res.json(rows);
+    const saldos = await saldosVacaciones(db, req.empresa, rows, fechaLocal(new Date(), req.empresa.zona_horaria));
+    res.json(rows.map((e) => ({ ...e, vacaciones: saldos.get(e.id) ?? null })));
   });
 
   // Alta. Si no se da PIN, se genera uno de 4 dígitos que no use nadie más; se devuelve una sola vez.
@@ -174,15 +250,15 @@ export function rutasRh(db) {
     try {
       const emp = await db.transaction(async (tx) => {
         const { rows: [e] } = await tx.query(
-          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ${COLUMNAS_EMP}`,
+          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso, fecha_ingreso)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${COLUMNAS_EMP}`,
           [req.empresa.id, String(b.numero).trim(), b.nombre.trim(), limpio(b.puesto), normalizarTelefono(b.telefono),
             b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), normalizarHora(b.hora_entrada) ?? null,
-            b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : null],
+            b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : null, limpio(b.fecha_ingreso)],
         );
         await agregarEvento(tx, {
           empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
-          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
+          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, fecha_ingreso: e.fecha_ingreso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
         });
         return e;
       });
@@ -220,6 +296,7 @@ export function rutasRh(db) {
         tipo_jornada: b.tipo_jornada ?? antes.tipo_jornada,
         hora_entrada: b.hora_entrada !== undefined ? normalizarHora(b.hora_entrada) ?? null : antes.hora_entrada,
         dias_descanso: b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : antes.dias_descanso,
+        fecha_ingreso: b.fecha_ingreso !== undefined ? limpio(b.fecha_ingreso) : antes.fecha_ingreso,
         activo: typeof b.activo === 'boolean' ? b.activo : antes.activo,
         sin_evidencia: typeof b.sin_evidencia === 'boolean' ? b.sin_evidencia : antes.sin_evidencia,
       };
@@ -229,10 +306,10 @@ export function rutasRh(db) {
       if (Object.keys(cambios).length === 0) return antes;
       const { rows: [despues] } = await tx.query(
         `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9, sin_evidencia = $10,
-                dias_descanso = $11
+                dias_descanso = $11, fecha_ingreso = $12
           WHERE id = $1 AND empresa_id = $2 RETURNING ${COLUMNAS_EMP}`,
         [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada, nuevo.sin_evidencia,
-          nuevo.dias_descanso],
+          nuevo.dias_descanso, nuevo.fecha_ingreso],
       );
       const asunto = cambios.activo ? (nuevo.activo ? 'reactivacion_empleado' : 'baja_empleado') : 'cambio_empleado';
       await agregarEvento(tx, {
@@ -688,7 +765,7 @@ export function rutasRh(db) {
   r.get('/empleados/:id/semana', async (req, res) => {
     const lunes = lunesDeReq(req);
     const { rows: [emp] } = await db.query(
-      `SELECT id, numero, nombre, puesto, modalidad, tipo_jornada, hora_entrada, dias_descanso FROM empleados WHERE id = $1 AND empresa_id = $2`,
+      `SELECT id, numero, nombre, puesto, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, creado_en FROM empleados WHERE id = $1 AND empresa_id = $2`,
       [Number(req.params.id), req.empresa.id],
     );
     if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
@@ -906,10 +983,11 @@ export function rutasRh(db) {
     const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
     const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lineas = [
-      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'firma'],
+      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'festivos_trabajados', 'faltas', 'faltas_por_validar', 'faltas_justificadas', 'permisos_sin_goce', 'vacaciones', 'incapacidad', 'firma'],
       ...semanas.map((s) => [
         s.empleado.numero, s.empleado.nombre, s.empleado.modalidad, lunes, s.semana.dias, s.semana.ordinarias,
-        s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo, s.semana.diasDescansoTrabajados,
+        s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo, s.semana.diasDescansoTrabajados, s.semana.festivosTrabajados,
+        s.semana.faltas, s.semana.faltasPorValidar, s.semana.faltasJustificadas, s.semana.permisosSinGoce, s.semana.vacaciones, s.semana.incapacidad,
         firmas.get(s.empleado.id)?.estado ?? 'sin_enviar',
       ]),
     ];
@@ -959,6 +1037,11 @@ function validarEmpleado(b, { alta }) {
   if (b.telefono && normalizarTelefono(b.telefono) === undefined) return 'Teléfono inválido (10 dígitos, con o sin +52)';
   if (b.hora_entrada !== undefined && normalizarHora(b.hora_entrada) === undefined) return 'Hora de entrada inválida (por ejemplo 09:00)';
   if (b.dias_descanso !== undefined && normalizarDescanso(b.dias_descanso) === undefined) return 'Días de descanso inválidos';
+  if (b.fecha_ingreso) {
+    const real = FECHA.test(String(b.fecha_ingreso)) && !Number.isNaN(Date.parse(`${b.fecha_ingreso}T12:00:00Z`)) && new Date(`${b.fecha_ingreso}T12:00:00Z`).toISOString().slice(0, 10) === b.fecha_ingreso;
+    if (!real) return 'Fecha de ingreso inválida';
+    if (b.fecha_ingreso > new Date().toISOString().slice(0, 10) || b.fecha_ingreso < '1950-01-01') return 'La fecha de ingreso no puede ser futura';
+  }
   return null;
 }
 

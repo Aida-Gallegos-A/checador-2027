@@ -4,6 +4,9 @@ import {
   esDescanso, fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
 import { agregarEvento, jsonCanonico, sha256 } from './lib/cadena.js';
+import {
+  aniosCumplidos, aniversario, diaHabil, diasGanados, diasPorAnio, fechasHabiles, festivo, TIPOS_INCIDENCIA,
+} from './lib/incidencias.js';
 import { VERSIONES_CAMPO_VIGENTES } from './documentos/convenio.js';
 
 export const TIPOS_CHECADA = ['entrada', 'salida_comida', 'regreso_comida', 'salida'];
@@ -101,12 +104,123 @@ export async function justificarRetardo(tx, empresa, { empleadoId, fecha, motivo
   return { evento };
 }
 
+// ---------- Incidencias: faltas, vacaciones, incapacidades y permisos ----------
+
+/**
+ * Incidencias vigentes (no canceladas) que tocan un rango de fechas. Cada una es una nota en la bitácora;
+ * cancelarla agrega otra nota: nada se borra.
+ */
+export async function incidenciasDe(db, empresaId, desde, hasta, empleadoId = null) {
+  const { rows } = await db.query(
+    `SELECT i.id, i.empleado_id, i.hora_servidor, i.datos FROM bitacora i
+      WHERE i.empresa_id = $1 AND i.clase = 'nota' AND i.datos->>'asunto' = 'incidencia'
+        AND i.datos->>'desde' <= $3 AND i.datos->>'hasta' >= $2
+        AND ($4::int IS NULL OR i.empleado_id = $4)
+        AND NOT EXISTS (
+          SELECT 1 FROM bitacora c WHERE c.empresa_id = i.empresa_id AND c.clase = 'nota'
+             AND c.datos->>'asunto' = 'incidencia_cancelada' AND (c.datos->>'incidencia_id')::int = i.id)
+      ORDER BY i.id`,
+    [empresaId, desde, hasta, empleadoId],
+  );
+  return rows.map((r) => ({
+    id: r.id, empleado_id: r.empleado_id, tipo: r.datos.tipo, desde: r.datos.desde, hasta: r.datos.hasta,
+    motivo: r.datos.motivo ?? null, registrado_por: r.datos.registrado_por ?? null, en: r.hora_servidor,
+  }));
+}
+
+/** Primer día en que se le pueden marcar faltas: su ingreso, pero nunca antes de darlo de alta en el sistema. */
+function inicioEnSistema(emp, zona) {
+  const alta = emp.creado_en ? fechaLocal(emp.creado_en, zona) : null;
+  return [emp.fecha_ingreso, alta].filter(Boolean).sort().at(-1) ?? null;
+}
+
+/** Minutos que se esperan sin registro antes de dar el día como «falta por validar». */
+export const ESPERA_FALTA_MIN = 120;
+
+/**
+ * Días sin jornada que necesitan explicación o ya la tienen: incidencias registradas, festivos y faltas por validar.
+ * Faltas por validar solo para presenciales con días de descanso definidos (sin ellos no se sabe qué días le tocan):
+ * días pasados sin registro, y hoy cuando pasaron 2 horas de su hora de entrada.
+ */
+function ausenciasDe(emp, empresa, lunes, domingo, jornadas, incidencias, ahora) {
+  const zona = empresa.zona_horaria;
+  const hoy = fechaLocal(ahora, zona);
+  const inicio = inicioEnSistema(emp, zona);
+  const trabajados = new Set(jornadas.map((j) => j.fecha));
+  const r = [];
+  for (let d = lunes; d <= domingo && d <= hoy; d = sumarDias(d, 1)) {
+    const inc = [...incidencias].reverse().find((i) => i.desde <= d && i.hasta >= d);
+    // Un rango (p. ej. vacaciones del 22 al 31) no cuenta sus días de descanso ni festivos, salvo que haya trabajado.
+    if (inc && (diaHabil(d, emp.dias_descanso) || trabajados.has(d))) { r.push({ fecha: d, tipo: inc.tipo, incidencia: inc.id, motivo: inc.motivo, trabajo: trabajados.has(d) }); continue; }
+    if (trabajados.has(d)) continue;
+    const fest = festivo(d);
+    if (fest) { r.push({ fecha: d, tipo: 'festivo', nombre: fest }); continue; }
+    if (emp.modalidad !== 'presencial' || !emp.dias_descanso || !inicio || d < inicio || !diaHabil(d, emp.dias_descanso)) continue;
+    if (d === hoy) {
+      if (!emp.hora_entrada) continue;
+      const [h, m] = emp.hora_entrada.split(':').map(Number);
+      const limite = inicioDelDiaLocal(d, zona).getTime() + (h * 60 + m + ESPERA_FALTA_MIN) * 60000;
+      if (ahora.getTime() < limite) continue;
+    }
+    r.push({ fecha: d, tipo: 'falta_por_validar' });
+  }
+  return r;
+}
+
+/** Cuántos días de cada tipo hubo en la semana (para nómina y el resumen). */
+function contarAusencias(ausencias) {
+  const n = (t) => ausencias.filter((a) => a.tipo === t).length;
+  return {
+    faltas: n('falta_injustificada'), faltasPorValidar: n('falta_por_validar'), faltasJustificadas: n('falta_justificada'),
+    permisosSinGoce: n('permiso_sin_goce'), vacaciones: n('vacaciones'), incapacidad: n('incapacidad'), festivos: n('festivo'),
+  };
+}
+
+/**
+ * Saldo de vacaciones de varios empleados a una fecha: Map empleado_id → detalle (null si no tiene fecha de ingreso).
+ * Ganados por años cumplidos (LFT art. 76) + ajustes de RH − tomados − programados (días hábiles de sus vacaciones).
+ */
+export async function saldosVacaciones(db, empresa, empleados, hoy) {
+  const conIngreso = empleados.filter((e) => e.fecha_ingreso);
+  const resultado = new Map(empleados.map((e) => [e.id, null]));
+  if (!conIngreso.length) return resultado;
+  const desde = conIngreso.map((e) => e.fecha_ingreso).sort()[0];
+  const unSolo = empleados.length === 1 ? empleados[0].id : null;
+  const vacaciones = (await incidenciasDe(db, empresa.id, desde, '9999-12-31', unSolo)).filter((i) => i.tipo === 'vacaciones');
+  const { rows: ajustes } = await db.query(
+    `SELECT empleado_id, datos FROM bitacora WHERE empresa_id = $1 AND clase = 'nota' AND datos->>'asunto' = 'vacaciones_ajuste'
+        AND ($2::int IS NULL OR empleado_id = $2)`,
+    [empresa.id, unSolo],
+  );
+  for (const e of conIngreso) {
+    let tomados = 0;
+    let programados = 0;
+    for (const v of vacaciones.filter((x) => x.empleado_id === e.id)) {
+      const ini = v.desde < e.fecha_ingreso ? e.fecha_ingreso : v.desde;
+      tomados += fechasHabiles(ini, v.hasta < hoy ? v.hasta : hoy, e.dias_descanso).length;
+      const manana = sumarDias(hoy, 1);
+      programados += fechasHabiles(ini > manana ? ini : manana, v.hasta, e.dias_descanso).length;
+    }
+    const ajuste = ajustes.filter((a) => a.empleado_id === e.id).reduce((n, a) => n + Number(a.datos.dias ?? 0), 0);
+    const anios = aniosCumplidos(e.fecha_ingreso, hoy);
+    const ganados = diasGanados(e.fecha_ingreso, hoy);
+    resultado.set(e.id, {
+      fecha_ingreso: e.fecha_ingreso, anios, ganados, ajuste, tomados, programados,
+      disponibles: ganados + ajuste - tomados - programados,
+      proximo: { fecha: aniversario(e.fecha_ingreso, anios + 1), dias: diasPorAnio(anios + 1) },
+    });
+  }
+  return resultado;
+}
+
 /** Calcula la semana (lunes a domingo) de cada empleado indicado. */
 export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
   const domingo = sumarDias(lunes, 6);
   const unSolo = empleados.length === 1 ? empleados[0].id : null;
   const eventos = await eventosDeJornada(db, empresa, lunes, domingo, unSolo);
   const justificados = await justificacionesDe(db, empresa.id, lunes, domingo, unSolo);
+  const incidencias = await incidenciasDe(db, empresa.id, lunes, domingo, unSolo);
+  const ahora = new Date();
   // SIMULAR_ANIO permite enseñar en una demo cómo se verá la semana con el tope de otro año.
   const anio = Number(process.env.SIMULAR_ANIO) || Number(lunes.slice(0, 4));
 
@@ -119,6 +233,7 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
       retardo_min: minutosDeRetardo(j.entrada, j.fecha, emp.hora_entrada, empresa.tolerancia_retardo_min, empresa.zona_horaria),
       justificacion: justificados.get(`${emp.id}|${j.fecha}`) ?? null,
       dia_descanso: esDescanso(j.fecha, emp.dias_descanso),
+      festivo: festivo(j.fecha),
     }));
     const semana = calcularSemana(jornadas, { anio, tipoJornada: emp.tipo_jornada });
     // Un retardo con permiso se sigue mostrando, pero no cuenta como incidencia.
@@ -128,11 +243,14 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     semana.retardosJustificados = jornadas.filter((j) => j.retardo_min && j.justificacion).length;
     semana.diasDescansoTrabajados = new Set(jornadas.filter((j) => j.dia_descanso).map((j) => j.fecha)).size;
     semana.diasDistintos = new Set(jornadas.map((j) => j.fecha)).size;
+    semana.festivosTrabajados = new Set(jornadas.filter((j) => j.festivo).map((j) => j.fecha)).size;
+    const ausencias = ausenciasDe(emp, empresa, lunes, domingo, jornadas, incidencias.filter((i) => i.empleado_id === emp.id), ahora);
+    Object.assign(semana, contarAusencias(ausencias));
     const banderas = propios
       .filter((e) => fechaLocal(e.hora, empresa.zona_horaria) >= lunes && fechaLocal(e.hora, empresa.zona_horaria) <= domingo)
       .flatMap((e) => (e.datos.banderas ?? []).map((b) => ({ bandera: b, evento: e.id, hora: e.hora })));
     const corregidas = propios.filter((e) => e.clase === 'correccion_aprobada').map((e) => e.id);
-    return { empleado: emp, lunes, domingo, jornadas, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas };
+    return { empleado: emp, lunes, domingo, jornadas, ausencias, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas };
   });
 }
 
@@ -171,7 +289,7 @@ export async function remotoUltimasSemanas(db, empresa, empleados, lunes, semana
 
 export async function empleadosActivos(db, empresaId) {
   const { rows } = await db.query(
-    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, sin_evidencia, activo
+    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, creado_en
        FROM empleados WHERE empresa_id = $1 AND activo ORDER BY nombre`,
     [empresaId],
   );
@@ -501,7 +619,14 @@ export async function estadoDelDia(db, empresa, ahora = new Date()) {
     const ultima = ultimaDe.get(emp.id);
     const tipo = j?.incompleta ? ultima?.datos.tipo : null;
     const descansaHoy = esDescanso(hoy, emp.dias_descanso);
-    const estado = !j ? (descansaHoy ? 'descanso' : 'sin_registro') : !j.incompleta ? 'salio' : tipo === 'salida_comida' ? 'en_comida' : 'trabajando';
+    // Sin registros hoy: lo que diga su incidencia (vacaciones, incapacidad…), festivo, descanso o falta por validar.
+    const ausencia = s.ausencias.find((a) => a.fecha === hoy) ?? null;
+    const ESTADO_AUSENCIA = {
+      vacaciones: 'vacaciones', incapacidad: 'incapacidad', falta_justificada: 'permiso', permiso_sin_goce: 'permiso',
+      falta_injustificada: 'falta', festivo: 'festivo', falta_por_validar: 'falta_por_validar',
+    };
+    const sinJornada = ausencia ? ESTADO_AUSENCIA[ausencia.tipo] : descansaHoy ? 'descanso' : 'sin_registro';
+    const estado = !j ? sinJornada : !j.incompleta ? 'salio' : tipo === 'salida_comida' ? 'en_comida' : 'trabajando';
     // Tramo abierto: se suma desde la última checada hasta ahora.
     const abierto = estado === 'trabajando' && ultima ? Math.max(0, Math.round((ahora - new Date(ultima.hora)) / 60000)) : 0;
     const trabajadoMin = (j?.minutosTrabajados ?? 0) + abierto;
@@ -509,6 +634,9 @@ export async function estadoDelDia(db, empresa, ahora = new Date()) {
     const diariaMin = (JORNADA_DIARIA[emp.tipo_jornada] ?? 8) * 60;
 
     const alertas = [];
+    if (estado === 'falta_por_validar') {
+      alertas.push({ codigo: 'falta_por_validar', nivel: 'alta', texto: `Entra a las ${emp.hora_entrada} y lleva más de 2 h sin registro: falta por validar`, recordatorio: 'entrada', clasificar: true });
+    }
     if (estado === 'sin_registro' && emp.hora_entrada) {
       const [h, m] = emp.hora_entrada.split(':').map(Number);
       const programada = inicioDelDiaLocal(hoy, zona).getTime() + (h * 60 + m) * 60000;
@@ -528,6 +656,12 @@ export async function estadoDelDia(db, empresa, ahora = new Date()) {
     if (descansaHoy && j) {
       alertas.push({ codigo: 'trabaja_en_descanso', nivel: 'media', texto: 'Hoy es su día de descanso: si trabaja, se le paga doble además de su salario' });
     }
+    if (festivo(hoy) && j) {
+      alertas.push({ codigo: 'trabaja_en_festivo', nivel: 'media', texto: `Hoy es festivo (${festivo(hoy)}): si trabaja, se le paga doble además de su salario` });
+    }
+    if (j && ausencia && ['vacaciones', 'incapacidad'].includes(ausencia.tipo)) {
+      alertas.push({ codigo: 'registro_en_ausencia', nivel: 'media', texto: `Está registrado de ${ausencia.tipo} y checó: revisa si hay que cancelar la incidencia` });
+    }
     if (j?.incompleta && trabajadoMin > diariaMin + 60) {
       alertas.push({ codigo: 'jornada_larga', nivel: trabajadoMin > diariaMin + 120 ? 'alta' : 'media', texto: `Lleva más de ${Math.floor(trabajadoMin / 60)} h: ¿olvidó registrar su salida?`, recordatorio: 'salida' });
     }
@@ -544,13 +678,47 @@ export async function estadoDelDia(db, empresa, ahora = new Date()) {
       comida_min: comidaMin,
       retardo_min: j?.retardo_min ?? null,
       retardo_con_permiso: !!(j?.retardo_min && j?.justificacion),
+      ausencia: ausencia && { tipo: ausencia.tipo, incidencia: ausencia.incidencia ?? null, motivo: ausencia.motivo ?? ausencia.nombre ?? null },
       alertas,
       notificaciones: notificaciones.has(emp.id),
       // De RH (recordatorio_*) o automáticos de cada hora; «enviado» si salió por algún canal.
       avisos_hoy: propios.map((a) => ({ evento: a.evento, por_rh: a.evento.startsWith('recordatorio_'), enviado: a.estado === 'aceptado', canal: a.canal, en: a.creado_en })),
     };
   });
-  const peso = (f) => (f.alertas.some((a) => a.nivel === 'alta') ? 0 : f.alertas.length ? 1 : { trabajando: 2, en_comida: 3, sin_registro: 4, salio: 5, descanso: 6 }[f.estado]);
+  const peso = (f) => (f.alertas.some((a) => a.nivel === 'alta') ? 0 : f.alertas.length ? 1 : { trabajando: 2, en_comida: 3, sin_registro: 4, salio: 5, permiso: 6, vacaciones: 6, incapacidad: 6, falta: 6, festivo: 7, descanso: 7 }[f.estado] ?? 4);
   filas.sort((a, b) => peso(a) - peso(b) || a.empleado.nombre.localeCompare(b.empleado.nombre, 'es'));
   return { hoy, ahora, empleados: filas };
+}
+
+/**
+ * Registra una incidencia (falta, vacaciones, incapacidad, permiso) por un día o un rango. Dentro de una transacción.
+ * No se puede encimar con otra vigente: primero se cancela la anterior. Devuelve { evento, dias } o { status, error }.
+ */
+export async function registrarIncidencia(tx, empresa, { empleadoId, tipo, desde, hasta, motivo, registradoPor }) {
+  const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+  hasta = hasta || desde;
+  if (!TIPOS_INCIDENCIA[tipo]) return { status: 400, error: 'Tipo de incidencia inválido' };
+  const real = (x) => FECHA.test(String(x)) && !Number.isNaN(Date.parse(`${x}T12:00:00Z`)) && new Date(`${x}T12:00:00Z`).toISOString().slice(0, 10) === x;
+  if (!real(desde) || !real(hasta)) return { status: 400, error: 'Fechas inválidas' };
+  if (hasta < desde) return { status: 400, error: 'La fecha final no puede ser antes de la inicial' };
+  if (sumarDias(desde, 366) <= hasta) return { status: 400, error: 'El rango no puede pasar de un año' };
+  const hoy = fechaLocal(new Date(), empresa.zona_horaria);
+  if (tipo.startsWith('falta') && desde > hoy) return { status: 400, error: 'Una falta no se puede registrar por adelantado' };
+  const m = typeof motivo === 'string' && motivo.trim() ? motivo.trim().slice(0, 500) : null;
+  const { rows: [emp] } = await tx.query(
+    `SELECT id, nombre, dias_descanso FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(empleadoId), empresa.id],
+  );
+  if (!emp) return { status: 404, error: 'Empleado no encontrado' };
+  const encima = await incidenciasDe(tx, empresa.id, desde, hasta, emp.id);
+  if (encima.length) {
+    const o = encima[0];
+    return { status: 409, error: `Ya tiene ${TIPOS_INCIDENCIA[o.tipo]?.nombre.toLowerCase() ?? o.tipo} del ${o.desde}${o.hasta !== o.desde ? ` al ${o.hasta}` : ''}. Cancélala primero si quieres cambiarla.` };
+  }
+  const dias = fechasHabiles(desde, hasta, emp.dias_descanso).length;
+  if (!dias) return { status: 400, error: 'En esas fechas no tiene días hábiles (son de descanso o festivos)' };
+  const evento = await agregarEvento(tx, {
+    empresa_id: empresa.id, empleado_id: emp.id, clase: 'nota',
+    datos: { asunto: 'incidencia', tipo, desde, hasta, dias_habiles: dias, motivo: m, registrado_por: registradoPor ?? 'RH' },
+  });
+  return { evento, dias };
 }

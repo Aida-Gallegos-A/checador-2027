@@ -122,6 +122,11 @@ export const rh = {
   decidir: (id, body) => pedir('POST', `/rh/correcciones/${id}/decidir`, { body, headers: rhHeaders() }),
   hoy: () => pedir('GET', '/rh/hoy', { headers: rhHeaders() }),
   recordar: (id, tipo) => pedir('POST', `/rh/hoy/${id}/recordar`, { body: { tipo }, headers: rhHeaders() }),
+  incidencias: (q) => pedir('GET', `/rh/incidencias?${new URLSearchParams(q)}`, { headers: rhHeaders() }),
+  registrarIncidencia: (body) => pedir('POST', '/rh/incidencias', { body, headers: rhHeaders() }),
+  cancelarIncidencia: (id, body) => pedir('POST', `/rh/incidencias/${id}/cancelar`, { body, headers: rhHeaders() }),
+  vacaciones: (id) => pedir('GET', `/rh/empleados/${id}/vacaciones`, { headers: rhHeaders() }),
+  ajustarVacaciones: (id, body) => pedir('POST', `/rh/empleados/${id}/vacaciones/ajuste`, { body, headers: rhHeaders() }),
   justificar: (body) => pedir('POST', '/rh/justificaciones', { body, headers: rhHeaders() }),
   firmas: (semana) => pedir('GET', `/rh/firmas?semana=${semana}`, { headers: rhHeaders() }),
   enviarFirmas: (body) => pedir('POST', '/rh/firmas/enviar', { body, headers: rhHeaders() }),
@@ -238,5 +243,11 @@ export const TIPOS = {
   regreso_comida: 'Regreso de comer',
   salida: 'Salida',
 };
+export const TIPOS_INCIDENCIA = {
+  falta_injustificada: 'Falta injustificada', falta_justificada: 'Falta justificada (con goce)', permiso_sin_goce: 'Permiso sin goce',
+  vacaciones: 'Vacaciones', incapacidad: 'Incapacidad (IMSS)',
+};
+/** Cómo se lee cada día sin jornada en las tablas. */
+export const AUSENCIAS = { ...TIPOS_INCIDENCIA, festivo: 'Festivo', falta_por_validar: 'Falta por validar' };
 export const MODALIDADES = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido' };
 export const LUGARES = { oficina: 'Oficina', casa: 'Casa', otro: 'Otro lugar', campo: 'Campo', sin_dato: 'Sin dato' };

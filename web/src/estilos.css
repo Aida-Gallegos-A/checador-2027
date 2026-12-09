@@ -473,3 +473,6 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .dias-descanso { border: 0; padding: 0; margin: 0.5rem 0; }
 .dias-descanso legend { font-weight: 600; margin-bottom: 0.2rem; }
 .dias-descanso .chips { margin: 0.4rem 0; }
+.fila-ausencia td { background: var(--fondo); }
+.saldo-vacaciones { margin-top: 1rem; }
+.saldo-vacaciones h3 { margin-top: 0; }
