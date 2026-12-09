@@ -134,6 +134,101 @@ export async function descargarPlantilla() {
   ]).toFile('plantilla-empleados.xlsx');
 }
 
+// ---------- Prenómina para el contador ----------
+
+const fechaLarga = (f) => (f ? new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
+const fechaDia = (f) => (f ? new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const num = (value) => (value === '' || value == null ? null : { value: Number(value), type: Number });
+const negrita = (value) => ({ value, fontWeight: 'bold' });
+const aviso = (value) => ({ value, fontWeight: 'bold', textColor: '#9A3412' });
+
+/** Columnas de la hoja Prenómina: [encabezado, campo, ancho, es número]. */
+const COLUMNAS_PRENOMINA = [
+  ['Número', 'numero', 10, false], ['Nombre', 'nombre', 30, false], ['Puesto', 'puesto', 18, false], ['Fecha de ingreso', 'fecha_ingreso', 14, false],
+  ['Días del periodo', 'dias_periodo', 10, true], ['Días a pagar', 'dias_a_pagar', 10, true], ['Días trabajados', 'dias_trabajados', 10, true],
+  ['Horas trabajadas', 'horas_trabajadas', 10, true],
+  ['Faltas injustificadas', 'faltas_injustificadas', 11, true], ['Permisos sin goce', 'permisos_sin_goce', 10, true], ['Días de incapacidad', 'incapacidad', 11, true],
+  ['Faltas justificadas (con goce)', 'faltas_justificadas', 12, true], ['Días de vacaciones', 'vacaciones', 11, true], ['Festivos descansados', 'festivos_descansados', 11, true],
+  ['Horas extra dobles', 'extra_dobles', 10, true], ['Horas extra triples', 'extra_triples', 10, true],
+  ['Domingos trabajados', 'domingos_trabajados', 11, true], ['Descansos trabajados', 'descansos_trabajados', 11, true], ['Festivos trabajados', 'festivos_trabajados', 11, true],
+  ['Retardos', 'retardos', 9, true], ['Minutos de retardo', 'minutos_retardo', 10, true],
+  ['Faltas por validar', 'faltas_por_validar', 10, true], ['Vacaciones disponibles', 'vacaciones_disponibles', 12, true],
+];
+
+export async function descargarPrenomina(p) {
+  const periodo = `del ${fechaLarga(p.desde)} al ${fechaLarga(p.hasta)}`;
+  const encabezado = [
+    [negrita(`Prenómina · ${p.empresa.nombre}${p.empresa.rfc ? ` · RFC ${p.empresa.rfc}` : ''}`)],
+    [`Periodo ${periodo} (${p.dias} días)`],
+    p.en_curso ? [aviso('El periodo aún no termina: los días que faltan todavía no tienen registros.')] : [`Generado el ${fechaLarga(p.generado_en.slice(0, 10))}`],
+    p.por_revisar.length ? [aviso(`Hay ${p.por_revisar.length} pendiente(s) por revisar antes de pagar: ver la hoja «Por revisar».`)] : ['Sin pendientes por revisar.'],
+    [],
+  ];
+  const hojas = [
+    {
+      sheet: 'Prenómina',
+      data: [
+        ...encabezado,
+        COLUMNAS_PRENOMINA.map(([t]) => titulo(t)),
+        ...p.empleados.map((e) => COLUMNAS_PRENOMINA.map(([, campo, , esNum]) => (esNum ? num(e[campo]) : txt(e[campo])))),
+      ],
+      columns: COLUMNAS_PRENOMINA.map(([, , width]) => ({ width })),
+      stickyRowsCount: encabezado.length + 1,
+    },
+    {
+      sheet: 'Movimientos',
+      data: [
+        [negrita(`Movimientos ${periodo}`)],
+        [],
+        ['Número', 'Nombre', 'Fecha', 'Movimiento', 'Con goce de sueldo', 'Detalle'].map(titulo),
+        ...p.movimientos.map((m) => [txt(m.numero), txt(m.nombre), txt(fechaDia(m.fecha)), txt(m.tipo), txt(m.goce), txt(m.detalle)]),
+        ...(p.movimientos.length ? [] : [['Sin movimientos en el periodo.']]),
+      ],
+      columns: [{ width: 10 }, { width: 30 }, { width: 18 }, { width: 44 }, { width: 12 }, { width: 44 }],
+      stickyRowsCount: 3,
+    },
+    {
+      sheet: 'Por revisar',
+      data: [
+        [negrita('Revisa esto en Codiwork antes de pagar')],
+        [],
+        ['Número', 'Nombre', 'Fecha', 'Qué falta'].map(titulo),
+        ...p.por_revisar.map((x) => [txt(x.numero), txt(x.nombre), txt(fechaDia(x.fecha)), txt(x.asunto)]),
+        ...(p.por_revisar.length ? [] : [['Nada pendiente.']]),
+      ],
+      columns: [{ width: 10 }, { width: 30 }, { width: 18 }, { width: 70 }],
+    },
+    {
+      sheet: 'Notas',
+      data: [
+        [negrita('Cómo leer esta prenómina')],
+        ['Codiwork no calcula importes: aquí van los días, horas y movimientos para que el contador aplique sueldos, primas y descuentos.'],
+        [],
+        [negrita('Días')],
+        ['Días del periodo: días de calendario del periodo (desde su fecha de ingreso si entró a la mitad). Incluye descansos y festivos, que se pagan.'],
+        ['Días a pagar: días del periodo menos faltas injustificadas, permisos sin goce y días de incapacidad.'],
+        ['Incapacidad: la paga el IMSS con su subsidio, no la empresa; por eso se resta. Revisa con el contador si tu empresa completa el sueldo.'],
+        ['Faltas por validar: días sin registro que RH aún no clasifica. No se restan: clasifícalos en Codiwork (pestaña Hoy o la ficha del empleado) y vuelve a descargar.'],
+        ['Séptimo día: si tu política descuenta el día de descanso proporcional por faltas, el contador lo aplica con la columna de faltas injustificadas.'],
+        [],
+        [negrita('Pagos adicionales (LFT)')],
+        ['Horas extra dobles y triples (arts. 67 y 68): calculadas por semana completa (lunes a domingo), porque el límite es semanal. Se incluyen las semanas que terminan dentro del periodo:'],
+        ...p.semanas_horas_extra.map((s) => [`   · del ${fechaLarga(s.desde)} al ${fechaLarga(s.hasta)}`]),
+        ...(p.semanas_horas_extra.length ? [] : [['   · ninguna semana termina dentro de este periodo; sus horas extra van en el siguiente.']]),
+        ['Domingos trabajados: prima dominical de al menos 25% del salario diario (art. 71).'],
+        ['Descansos trabajados: su día de descanso se paga doble además de su salario (art. 73).'],
+        ['Festivos trabajados: se pagan doble además de su salario (art. 75). Festivos descansados: se pagan normal.'],
+        ['Vacaciones: se pagan normal; la prima vacacional es de al menos 25% (art. 80). Vacaciones disponibles = saldo al cierre del periodo.'],
+        [],
+        [negrita('Respaldo')],
+        ['Cada checada e incidencia está en la bitácora de Codiwork, que no se puede editar. Ante cualquier duda, el detalle de cada trabajador y su semana firmada están en el panel de RH.'],
+      ],
+      columns: [{ width: 130 }],
+    },
+  ];
+  await writeXlsxFile(hojas).toFile(`prenomina-${p.desde}-al-${p.hasta}.xlsx`);
+}
+
 export async function descargarPines(creados, empresa = '') {
   await writeXlsxFile([
     {

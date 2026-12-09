@@ -155,6 +155,7 @@ export const rh = {
     return { nombre, huella: r.headers.get('x-expediente-sha256') };
   },
   nomina: (semana) => pedir('GET', `/rh/nomina.csv?semana=${semana}`, { headers: rhHeaders() }),
+  prenomina: (desde, hasta) => pedir('GET', `/rh/prenomina?desde=${desde}&hasta=${hasta}`, { headers: rhHeaders() }),
 };
 
 const yoHeaders = () => ({ 'x-dispositivo-token': tokens.dispositivo() });

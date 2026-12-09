@@ -17,6 +17,7 @@ import { alertasEnlaces, crearEnlace, restablecerNip } from '../lib/enlaces.js';
 import { convenioDe, resumenDe } from '../lib/firmar.js';
 import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
+import { errorDePeriodo, prenomina } from '../prenomina.js';
 import {
   armarResumen, cupoEmpleados, firmasConCambios, firmasDeSemana, huellaResumen, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
   estadoDelDia, incidenciasDe, justificarRetardo, RECORDATORIOS_RH, registrarIncidencia, saldosVacaciones, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
@@ -974,6 +975,14 @@ export function rutasRh(db) {
   // ---------- Integridad y nómina ----------
   r.get('/cadena/verificar', async (req, res) => {
     res.json({ empresa: req.empresa.nombre, verificado_en: new Date(), ...(await verificarCadena(db, req.empresa.id)) });
+  });
+
+  // Prenómina para el contador: un periodo de pago cualquiera (semana, quincena, mes). El Excel se arma en el navegador.
+  r.get('/prenomina', async (req, res) => {
+    const { desde, hasta } = req.query;
+    const error = errorDePeriodo(desde, hasta);
+    if (error) return res.status(400).json({ error });
+    res.json(await prenomina(db, req.empresa, desde, hasta));
   });
 
   r.get('/nomina.csv', async (req, res) => {

@@ -8,6 +8,7 @@ import Expediente from './Expediente.jsx';
 import Equipo from './Equipo.jsx';
 import Campo from './Campo.jsx';
 import Hoy from './Hoy.jsx';
+import Prenomina from './Prenomina.jsx';
 import Incidencia from '../components/Incidencia.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
@@ -664,10 +665,11 @@ function Integridad({ semana }) {
           </div>
         )}
       </section>
+      <Prenomina />
       <section className="tarjeta">
-        <h2>Nómina</h2>
-        <p className="tenue">Horas ordinarias, extra dobles, extra triples y estado de firma por trabajador, semana del {fechaCorta(semana)}.</p>
-        <button className="boton" onClick={descargar}>Descargar CSV</button>
+        <h2>Nómina semanal (CSV)</h2>
+        <p className="tenue">Horas ordinarias, extra dobles, extra triples y estado de firma por trabajador, semana del {fechaCorta(semana)}. Para sistemas de nómina que importan CSV.</p>
+        <button className="boton-secundario" onClick={descargar}>Descargar CSV</button>
       </section>
 
       {error && <p className="error">{error}</p>}
