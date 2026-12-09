@@ -217,7 +217,7 @@ export async function sembrarDemo(db) {
 
 export const CORREO_DEMO = 'rh@demo.mx';
 export const CONTRASENA_DEMO = 'demo1234';
-const RFC_DEMO = 'SLD200101AB1';
+export const RFC_DEMO = 'SLD200101AB1';
 
 /**
  * Usuario de RH de la empresa demo (para enseñar el producto). También lo agrega a bases sembradas

@@ -61,6 +61,7 @@ export const plataforma = {
   copiaExterna: () => pedir('GET', '/plataforma/copia-externa', { headers: rhHeaders() }),
   crearCopiaExterna: (body) => pedir('POST', '/plataforma/copia-externa', { body, headers: rhHeaders() }),
   copias: () => pedir('GET', '/plataforma/copias', { headers: rhHeaders() }),
+  espacio: (planGb, fresco) => pedir('GET', `/plataforma/espacio?plan_gb=${planGb}${fresco ? '&fresco=1' : ''}`, { headers: rhHeaders() }),
   restaurar: (body) => pedir('POST', '/plataforma/copias/restaurar', { body, headers: rhHeaders() }),
   acceso: (id, body) => pedir('POST', `/plataforma/empresas/${id}/acceso`, { body, headers: rhHeaders() }),
 };

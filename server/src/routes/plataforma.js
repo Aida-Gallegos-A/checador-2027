@@ -14,6 +14,7 @@ import { normalizarTelefono } from './rh.js';
 import { llaveActual } from './externa.js';
 import { copiasEnDisco, eliminarEmpresa, respaldarEmpresa, restaurarEmpresa } from '../respaldos.js';
 import { hashToken, nuevoTokenKiosco } from '../lib/seguridad.js';
+import { usoDeEspacio } from '../espacio.js';
 import {
   contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion, verificarContrasena,
 } from '../lib/sesiones.js';
@@ -329,6 +330,13 @@ export function rutasPlataforma(db) {
   });
 
   r.get('/copias', async (_req, res) => res.json(await copiasEnDisco(db)));
+
+  // Espacio y capacidad: tamaños por empresa y cuándo cambiar de infraestructura. plan_gb = capacidad del hosting.
+  r.get('/espacio', async (req, res) => {
+    const planGb = Number(req.query.plan_gb ?? 50);
+    if (!Number.isFinite(planGb) || planGb < 1 || planGb > 100000) return res.status(400).json({ error: 'Capacidad del plan inválida (GB)' });
+    res.json(await usoDeEspacio(db, { planGb, fresco: req.query.fresco === '1' }));
+  });
 
   r.post('/copias/restaurar', async (req, res) => {
     if (!await confirmarContrasena(req, res)) return;
