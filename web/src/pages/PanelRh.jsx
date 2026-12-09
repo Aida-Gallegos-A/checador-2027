@@ -14,6 +14,8 @@ import { ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALI
 
 const SECCIONES = { resumen: 'Resumen', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
+// Solo estas pestañas muestran una semana; en las demás el selector no aparece.
+const CON_SEMANA = new Set(['resumen', 'firmas', 'integridad']);
 const ESTADO_FIRMA = { firmada: 'Firmada', pendiente: 'Pendiente', objetada: 'Objetada', sin_enviar: 'Sin enviar', firmada_con_cambios: 'Firmada · hubo cambios', desactualizada: 'Pendiente · hubo cambios' };
 const MENSAJE = { aceptado: 'Enviado', enviado: 'Enviado', entregado: 'Entregado', leido: 'Leído', fallido: 'No se entregó', no_enviado: 'No enviado', pendiente: 'Pendiente: se le muestra al checar' };
 const CANAL = { push: 'notificación', correo: 'correo', tablet: 'tablet' };
@@ -46,20 +48,31 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
   const [cambiandoCorreo, setCambiandoCorreo] = useState(false);
   const [empresa, setEmpresa] = useState(null);
   const [semana, setSemana] = useState(null);
+  const [semanaHoy, setSemanaHoy] = useState(null);
   const [datos, setDatos] = useState(null);
+  const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
   const [version, setVersion] = useState(0);
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
 
   useEffect(() => {
+    let vigente = true; // si se cambia de semana rápido, solo cuenta la última respuesta
+    setCargando(true);
     rh.resumen(semana)
-      .then((d) => { setDatos(d); setError(null); if (!semana) setSemana(d.semana.lunes); })
+      .then((d) => {
+        if (!vigente) return;
+        setDatos(d); setError(null);
+        if (!semana) { setSemana(d.semana.lunes); setSemanaHoy(d.semana.lunes); }
+      })
       .catch((e) => {
+        if (!vigente) return;
         if (e instanceof ErrorApi && (e.status === 401 || e.datos?.debe_cambiar)) { onTerminada(); return; }
         if (e.datos?.limitado) { setSeccion((s) => (SECCIONES_LIMITADAS[s] ? s : 'datos')); setError(null); return; }
         setError(e.message);
-      });
+      })
+      .finally(() => { if (vigente) setCargando(false); });
+    return () => { vigente = false; };
   }, [semana, version, onTerminada]);
   useEffect(() => { rh.empresa().then(setEmpresa).catch(() => {}); }, [version]);
   const limitado = empresa?.cuenta.panel === 'limitado';
@@ -75,11 +88,13 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
             <strong>{datos?.empresa ?? empresa?.nombre ?? '…'}</strong>
           </div>
         </div>
-        {semana && (
-          <div className="selector-semana">
+        {semana && CON_SEMANA.has(seccion) && (
+          <div className={`selector-semana ${cargando ? 'cargando' : ''}`}>
             <button onClick={() => setSemana(sumarDias(semana, -7))} aria-label="Semana anterior">‹</button>
-            <span>{fechaCorta(semana)} – {fechaCorta(sumarDias(semana, 6))}</span>
-            <button onClick={() => setSemana(sumarDias(semana, 7))} aria-label="Semana siguiente">›</button>
+            <span>{fechaCorta(semana)} – {fechaCorta(sumarDias(semana, 6))}{cargando && <small className="tenue"> · cargando…</small>}</span>
+            <button onClick={() => setSemana(sumarDias(semana, 7))} aria-label="Semana siguiente" disabled={!semanaHoy || semana >= semanaHoy}
+              title={semana >= semanaHoy ? 'Es la semana actual' : undefined}>›</button>
+            {semanaHoy && semana !== semanaHoy && <button className="ir-hoy" onClick={() => setSemana(semanaHoy)}>Ir a esta semana</button>}
           </div>
         )}
         <div className="usuario-menu">
@@ -134,7 +149,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
       {aviso && <div className="aviso" role="status">{aviso}<button onClick={() => setAviso(null)} aria-label="Cerrar">×</button></div>}
 
       <main className="panel-contenido">
-        {seccion === 'resumen' && datos && <Resumen datos={datos} semana={semana} onCambio={recargar} onAviso={setAviso} />}
+        {seccion === 'resumen' && datos && <div className={cargando ? 'contenido-cargando' : ''}><Resumen datos={datos} semana={semana} esActual={semana === semanaHoy} onCambio={recargar} onAviso={setAviso} /></div>}
         {seccion === 'hoy' && <Hoy onAviso={setAviso} />}
         {seccion === 'empleados' && <Empleados empresa={datos?.empresa} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'correcciones' && <Correcciones version={version} onCambio={recargar} onAviso={setAviso} />}
@@ -152,17 +167,21 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
 
 // ---------- Resumen ----------
 
-function Resumen({ datos, semana, onCambio, onAviso }) {
+function Resumen({ datos, semana, esActual, onCambio, onAviso }) {
   const [detalle, setDetalle] = useState(null);
   const { indicadores: k, semana: s } = datos;
+  const sinRegistros = datos.empleados.every((f) => f.semana.dias === 0);
   return (
     <>
       <p className="tenue">
         Regla aplicada: tope de <strong>{s.regla?.topeSemanal} h</strong> semanales y hasta <strong>{s.regla?.extraMaxSemanal} h</strong> extra
         dobles ({s.regla?.anio}).
       </p>
+      {sinRegistros && (
+        <p className="nota-alerta">No hay registros de nadie en la semana del {fechaCorta(semana)} al {fechaCorta(sumarDias(semana, 6))}. {esActual ? 'Aparecerán en cuanto alguien registre su entrada.' : 'Elige otra semana con las flechas de arriba.'}</p>
+      )}
       <div className="indicadores">
-        <Indicador titulo="Dentro ahora" valor={k.presentes} nota={`${k.vinieron_hoy} vinieron hoy`} />
+        {esActual && <Indicador titulo="Dentro ahora" valor={k.presentes} nota={`${k.vinieron_hoy} vinieron hoy`} />}
         <Indicador titulo="Salidas faltantes" valor={k.salidas_faltantes} alerta={k.salidas_faltantes > 0} />
         <Indicador titulo="Horas extra" valor={h(k.horas_extra)} nota="esta semana" />
         <Indicador titulo="Retardos" valor={k.retardos} nota={`más de ${k.tolerancia_retardo_min} min tarde`} alerta={k.retardos > 0} />
@@ -491,7 +510,12 @@ function Firmas({ semana, version, onCambio, onAviso }) {
   const [d, setD] = useState(null);
   const [enlace, setEnlace] = useState(null);
   const [error, setError] = useState(null);
-  useEffect(() => { rh.firmas(semana).then(setD).catch((e) => setError(e.message)); }, [semana, version]);
+  const [cargadaDe, setCargadaDe] = useState(null); // semana de los datos que se ven
+  useEffect(() => {
+    let vigente = true;
+    rh.firmas(semana).then((x) => { if (vigente) { setD(x); setCargadaDe(semana); setError(null); } }).catch((e) => vigente && setError(e.message));
+    return () => { vigente = false; };
+  }, [semana, version]);
 
   const avisoCodigo = (lista) => {
     const conCodigo = lista.filter((x) => x.codigo_demo);
@@ -522,7 +546,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
 
   if (!d) return <p>{error ?? 'Cargando…'}</p>;
   return (
-    <>
+    <div className={cargadaDe !== semana ? 'contenido-cargando' : ''}>
       {d.terminada ? (
         <div className="acciones">
           <button className="boton" onClick={() => enviar()}>Generar resúmenes para firmar</button>
@@ -562,7 +586,7 @@ function Firmas({ semana, version, onCambio, onAviso }) {
       <p className="tenue">Lo pendiente se le muestra al trabajador en la tablet cuando checa; si no pasa por la tablet, mándale un «Enlace de firma».
         Si el trabajador objeta, corrige sus registros (por ejemplo, agrega la hora extra que le pidieron) y reenvía el resumen.
         Cada envío, recordatorio y respuesta queda en la bitácora.</p>
-    </>
+    </div>
   );
 }
 

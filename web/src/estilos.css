@@ -134,6 +134,10 @@ input, select, textarea {
 .panel-barra .sobretitulo { color: #9fdcc2; }
 .selector-semana { display: flex; align-items: center; gap: 0.5rem; }
 .selector-semana button { background: rgb(255 255 255 / 0.12); color: #fff; border: 0; border-radius: 8px; width: 36px; height: 36px; font-size: 1.2rem; }
+.selector-semana button:disabled { opacity: 0.35; cursor: default; }
+.selector-semana .ir-hoy { width: auto; height: 32px; padding: 0 0.8rem; font-size: 0.82rem; }
+.selector-semana small { color: rgb(255 255 255 / 0.75); }
+.contenido-cargando { opacity: 0.45; pointer-events: none; transition: opacity 0.15s; }
 .panel-pestanas { display: flex; gap: 0.25rem; padding: 0 16px; background: var(--superficie); border-bottom: 1px solid var(--borde); overflow-x: auto; }
 .panel-pestanas button {
   background: none; border: 0; border-bottom: 3px solid transparent; padding: 0.9rem 0.8rem;
