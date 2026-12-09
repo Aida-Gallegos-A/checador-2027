@@ -124,11 +124,11 @@ export function Notificaciones() {
   return (
     <section className="tarjeta mi-notificaciones">
       {info.activas ? (
-        <><span>🔔 Avisos activados: te avisamos cuando tengas algo por firmar.</span><button className="enlace" onClick={apagar}>Desactivar</button></>
+        <><span>🔔 Avisos activados: te avisamos cuando tengas algo por firmar o RH te mande un recordatorio.</span><button className="enlace" onClick={apagar}>Desactivar</button></>
       ) : !soporta || (esIos() && !instalada()) ? (
         <span className="tenue">Para recibir avisos {esIos() ? 'en iPhone, primero instala Codiwork en tu pantalla de inicio (ver abajo) y ábrelo desde ahí' : 'usa Chrome o Edge en tu celular'}.</span>
       ) : (
-        <><span>Recibe un aviso cuando tengas algo por firmar.</span><button className="boton" disabled={ocupado} onClick={activar}>Activar avisos</button></>
+        <><span>Recibe un aviso cuando tengas algo por firmar o RH te recuerde comer o checar.</span><button className="boton" disabled={ocupado} onClick={activar}>Activar avisos</button></>
       )}
       {error && <p className="error">{error}</p>}
     </section>

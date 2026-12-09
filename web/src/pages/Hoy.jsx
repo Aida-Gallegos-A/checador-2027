@@ -30,6 +30,7 @@ export default function Hoy({ onAviso }) {
   const [error, setError] = useState(null);
   const [filtro, setFiltro] = useState('todos');
   const [enviando, setEnviando] = useState(null);
+  const [resultados, setResultados] = useState({}); // { 'empleadoId-tipo': { ok, texto } }
   const [incidencia, setIncidencia] = useState(null); // { empleado, tipo }
 
   const cargar = useCallback(() => rh.hoy().then((x) => { setD(x); setError(null); }).catch((e) => setError(e.message)), []);
@@ -39,15 +40,20 @@ export default function Hoy({ onAviso }) {
     return () => clearInterval(t);
   }, [cargar]);
 
+  // El resultado se muestra junto al botón que se presionó (el aviso de arriba no se ve si la lista está larga).
   async function recordar(f, tipo) {
-    setEnviando(`${f.empleado.id}-${tipo}`);
+    const clave = `${f.empleado.id}-${tipo}`;
+    setEnviando(clave);
+    let res;
     try {
       const r = await rh.recordar(f.empleado.id, tipo);
-      onAviso(r.enviado
-        ? `Recordatorio enviado a ${f.empleado.nombre} en su celular. Quedó en la bitácora.`
-        : `${f.empleado.nombre} no tiene activas las notificaciones de Mi checador, así que no le llegó.${r.telefono ? ` Llámale o escríbele al ${r.telefono}.` : ' Avísale en persona.'} Quedó anotado que se intentó.`);
+      const ahora = hora(new Date().toISOString());
+      res = r.enviado
+        ? { ok: true, texto: `✓ Enviado a su celular a las ${ahora}` }
+        : { ok: false, texto: `No le llegó: no tiene activas las notificaciones.${r.telefono ? ` Llámale o escríbele al ${r.telefono}.` : ' Avísale en persona.'}` };
       await cargar();
-    } catch (e) { onAviso(e.message); }
+    } catch (e) { res = { ok: false, texto: e.message }; }
+    setResultados((x) => ({ ...x, [clave]: res }));
     setEnviando(null);
   }
 
@@ -110,6 +116,11 @@ export default function Hoy({ onAviso }) {
                           <button className="boton-secundario boton-chico" disabled={enviando === `${f.empleado.id}-${a.recordatorio}`} onClick={() => recordar(f, a.recordatorio)}>
                             {enviando === `${f.empleado.id}-${a.recordatorio}` ? 'Enviando…' : RECORDAR[a.recordatorio]}
                           </button>
+                        )}
+                        {a.recordatorio && resultados[`${f.empleado.id}-${a.recordatorio}`] && (
+                          <small className={`resultado-recordatorio ${resultados[`${f.empleado.id}-${a.recordatorio}`].ok ? 'texto-ok' : 'texto-alerta'}`} role="status">
+                            {resultados[`${f.empleado.id}-${a.recordatorio}`].texto}
+                          </small>
                         )}
                       </div>
                     ))}
