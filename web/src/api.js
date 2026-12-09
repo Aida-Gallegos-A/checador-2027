@@ -213,6 +213,19 @@ export const hora = (d) => new Date(d).toLocaleTimeString('es-MX', { hour: 'nume
 export const fechaCorta = (f) => new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const fechaHora = (d) => new Date(d).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: ZONA });
 /** "HH:MM" en hora de la Ciudad de México (para <input type="time">). */
+/**
+ * Antes de iniciar otra jornada el mismo día en que ya terminó una: pide confirmación (un toque por error abriría
+ * una jornada que no se puede borrar). La entrada normal de cada día sigue siendo de un solo toque.
+ */
+export function confirmarOtraJornada(ultima) {
+  if (ultima?.tipo !== 'salida') return true;
+  const dia = (x) => new Date(x).toLocaleDateString('en-CA', { timeZone: ZONA });
+  if (dia(ultima.hora) !== dia(Date.now())) return true;
+  return confirm(`Ya terminaste tu jornada de hoy a las ${hora(ultima.hora)}.\n\n¿Iniciar otra jornada hoy?`);
+}
+
+export const confirmarPausa = () => confirm('¿Salir a comer?\n\nMientras estés en pausa, ese tiempo no cuenta como trabajado.');
+
 export const horaInput = (d) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: ZONA }).format(new Date(d));
 /** Retardo en texto: "22 min" o "1 h 05 min". */
 export const minutosTexto = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`);

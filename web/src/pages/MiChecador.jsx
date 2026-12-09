@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
 import {
-  ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVO_PERMISO, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
+  confirmarOtraJornada, confirmarPausa, ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVO_PERMISO, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
 } from '../api.js';
 import { listar } from '../cola.js';
 import MiCampo, { SIGUIENTES, useCola } from './MiCampo.jsx';
@@ -302,6 +302,8 @@ function Checador({ onDesvincular }) {
 
   async function checar(tipo) {
     if (tipo === 'salida' && !confirm('¿Terminar tu jornada de hoy?')) return;
+    if (tipo === 'entrada' && !confirmarOtraJornada(d.ultima)) return;
+    if (tipo === 'salida_comida' && !confirmarPausa()) return;
     setError(null); setOcupado(true);
     try {
       const r = await yo.checar(tipo, tipo === 'entrada' || tipo === 'regreso_comida' ? lugar : undefined);
@@ -390,7 +392,7 @@ function Checador({ onDesvincular }) {
       {error && <p className="error">{error}</p>}
 
       {d.campo ? (
-        <MiCampo d={d} permitidos={permitidos} cola={cola} enviar={enviar} recargar={recargar} />
+        <MiCampo d={d} ultima={ultima} permitidos={permitidos} cola={cola} enviar={enviar} recargar={recargar} />
       ) : !d.puede_remoto ? (
         <p className="tenue">Tu entrada y salida se registran en la tablet de tu centro de trabajo. Aquí ves tus horas y firmas lo que tengas pendiente.</p>
       ) : (

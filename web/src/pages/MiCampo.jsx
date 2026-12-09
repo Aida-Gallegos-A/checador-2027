@@ -1,6 +1,6 @@
 // Mi checador · Campo: jornada con selfie y ubicación, visitas y puntos de rondín. Funciona sin señal.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fechaHora, hora, minutosTexto, TIPOS } from '../api.js';
+import { confirmarOtraJornada, confirmarPausa, fechaHora, hora, minutosTexto, TIPOS } from '../api.js';
 import { descartar, encolar, enviarPendientes, listar, ubicacionAhora } from '../cola.js';
 import { Camara } from './Kiosco.jsx';
 
@@ -44,7 +44,7 @@ export function useCola(empleadoId, { alEnviar, alTerminarSesion }) {
   return { cola, enviar, recargar };
 }
 
-export default function MiCampo({ d, permitidos, cola, enviar, recargar }) {
+export default function MiCampo({ d, ultima, permitidos, cola, enviar, recargar }) {
   const [captura, setCaptura] = useState(null); // { tipo, gps: Promise }
   const [ocupado, setOcupado] = useState(null);
   const [mensaje, setMensaje] = useState(null);
@@ -87,6 +87,8 @@ export default function MiCampo({ d, permitidos, cola, enviar, recargar }) {
 
   function empezar(tipo) {
     if (tipo === 'salida' && !confirm('¿Terminar tu jornada?')) return;
+    if (tipo === 'entrada' && !confirmarOtraJornada(ultima)) return;
+    if (tipo === 'salida_comida' && !confirmarPausa()) return;
     // En la comida no se pide selfie ni ubicación: es su tiempo libre.
     if (!conConvenio || tipo === 'salida_comida' || tipo === 'regreso_comida') { registrar('checar', { tipo }, `${TIPOS[tipo]} registrada`); return; }
     setError(null); setMensaje(null);
