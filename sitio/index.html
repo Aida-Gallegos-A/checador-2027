@@ -53,24 +53,61 @@
           <p class="cuenta" data-cuenta aria-live="polite">El registro electrónico es obligatorio desde el <strong>1 de enero de 2027</strong>.</p>
         </div>
 
-        <div class="hero-visual" aria-hidden="true">
-          <div class="tablet">
-            <div class="tablet-barra"><span>Entrada principal</span><span>08:27</span></div>
-            <div class="tablet-cuerpo">
-              <div class="foto"><svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="12"/><path d="M10 60c2-14 12-20 22-20s20 6 22 20"/></svg></div>
-              <p class="tablet-hola">Buenos días, Ana</p>
-              <p class="tablet-ok"><span class="palomita">✓</span> Entrada registrada</p>
-              <dl class="tablet-datos">
-                <div><dt>Hora</dt><dd>08:27:14</dd></div>
-                <div><dt>Foto</dt><dd>válida</dd></div>
-                <div><dt>Huella</dt><dd class="mono">a3f9·71c2·e04b</dd></div>
-              </dl>
+        <div class="hero-visual">
+          <p class="demo-invita">Pruébalo: checa tu entrada <span aria-hidden="true">↓</span></p>
+          <div class="tablet" data-demo role="group" aria-label="Tablet de prueba: registra una entrada con un PIN">
+            <div class="tablet-barra"><span>Entrada principal</span><span data-reloj>08:27</span></div>
+
+            <!-- Pantalla del PIN: solo aparece si el JS cargó -->
+            <div class="pantalla pantalla-pin">
+              <p class="pin-titulo">Escribe tu PIN</p>
+              <p class="pin-ayuda">Cualquiera de 4 dígitos</p>
+              <div class="pin-puntos" data-puntos aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <div class="teclado">
+                <button type="button" data-tecla="1">1</button><button type="button" data-tecla="2">2</button><button type="button" data-tecla="3">3</button>
+                <button type="button" data-tecla="4">4</button><button type="button" data-tecla="5">5</button><button type="button" data-tecla="6">6</button>
+                <button type="button" data-tecla="7">7</button><button type="button" data-tecla="8">8</button><button type="button" data-tecla="9">9</button>
+                <button type="button" data-tecla="borrar" aria-label="Borrar">⌫</button><button type="button" data-tecla="0">0</button><button type="button" data-tecla="ok" class="tecla-ok" aria-label="Registrar entrada">✓</button>
+              </div>
             </div>
-          </div>
-          <div class="cadena">
-            <span class="mono">…7d21</span><span class="eslabon"></span><span class="mono">e04b</span><span class="eslabon"></span><span class="mono">9c8a…</span>
+
+            <!-- Pantalla de entrada registrada: es la que se ve sin JS -->
+            <div class="pantalla pantalla-ok" aria-live="polite">
+              <div class="foto"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="24" r="12"/><path d="M10 60c2-14 12-20 22-20s20 6 22 20"/></svg></div>
+              <p class="tablet-hola" data-hola>Buenos días, Ana</p>
+              <p class="tablet-ok"><span class="palomita" aria-hidden="true">✓</span> Entrada registrada</p>
+              <dl class="tablet-datos">
+                <div><dt>Hora</dt><dd data-hora>08:27:14</dd></div>
+                <div><dt>Foto</dt><dd>válida</dd></div>
+                <div><dt>Huella</dt><dd class="mono" data-huella>a3f9·71c2</dd></div>
+              </dl>
+              <button type="button" class="tablet-otra" data-otra>Checar otra vez</button>
+            </div>
+            <div class="flash" aria-hidden="true"></div>
           </div>
         </div>
+      </div>
+
+      <!-- Bitácora en vivo: la cadena de checadas -->
+      <div class="contenedor bitacora">
+        <div class="bitacora-cabeza">
+          <div>
+            <p class="kicker">Bitácora en vivo</p>
+            <p class="bitacora-texto">Cada checada guarda la huella de la anterior. Si alguien cambia una, la cadena lo delata.</p>
+          </div>
+          <div class="bitacora-botones">
+            <button type="button" class="btn btn-claro btn-chico" data-alterar>Intenta alterar un registro</button>
+            <button type="button" class="btn btn-claro btn-chico oculto" data-restaurar>Dejar la bitácora como estaba</button>
+          </div>
+        </div>
+        <div class="cadena-escena" data-escena>
+          <ol class="cadena-3d" data-cadena>
+            <li class="bloque"><span class="b-num">#1</span><strong class="b-nombre">Ana López</strong><span class="b-hora">Entrada 08:27:14</span><span class="b-huella mono">huella a3f9·71c2</span><span class="b-prev mono">anterior 0000·0000</span></li>
+            <li class="bloque"><span class="b-num">#2</span><strong class="b-nombre">Luis Navarro</strong><span class="b-hora">Entrada 08:31:02</span><span class="b-huella mono">huella e04b·5d19</span><span class="b-prev mono">anterior a3f9·71c2</span></li>
+            <li class="bloque"><span class="b-num">#3</span><strong class="b-nombre">María Torres</strong><span class="b-hora">Entrada 08:44:37</span><span class="b-huella mono">huella 9c8a·2f60</span><span class="b-prev mono">anterior e04b·5d19</span></li>
+          </ol>
+        </div>
+        <p class="bitacora-estado" data-estado aria-live="polite"></p>
       </div>
     </section>
 
