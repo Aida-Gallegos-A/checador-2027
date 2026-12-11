@@ -125,7 +125,7 @@ h3 { font-size: 1.3rem; }
 .tablet-datos dt { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--tenue); }
 .tablet-datos div { min-width: 0; }
 .tablet-datos dd { font-size: 0.85rem; font-weight: 600; }
-.tablet-datos dd.mono { overflow-wrap: anywhere; }
+@media (max-width: 539px) { .tablet-datos dd.mono { overflow-wrap: anywhere; } }
 .cadena { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 2.2rem; color: rgba(255, 255, 255, 0.6); font-size: 0.85rem; }
 .eslabon { width: 26px; height: 12px; border: 2px solid var(--oro); border-radius: 999px; }
 
