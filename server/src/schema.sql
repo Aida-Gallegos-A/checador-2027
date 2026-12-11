@@ -364,3 +364,19 @@ ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS push_suscripcion jsonb;
 -- NIP de firma desde la app: 5 incorrectos seguidos bloquean 15 min ese dispositivo.
 ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS nip_fallos int NOT NULL DEFAULT 0;
 ALTER TABLE dispositivos ADD COLUMN IF NOT EXISTS nip_bloqueado_hasta timestamptz;
+
+-- ---------- Sitio de venta: prospectos que piden el checklist o una demo ----------
+-- Datos de contacto de personas de otras empresas (aviso de privacidad integral, sección 3).
+-- Se pueden borrar desde el panel de plataforma (derechos ARCO).
+CREATE TABLE IF NOT EXISTS prospectos (
+  id           serial PRIMARY KEY,
+  nombre       text NOT NULL,
+  empresa      text NOT NULL,
+  empleados    int,
+  telefono     text,
+  correo       text,
+  origen       text NOT NULL DEFAULT 'checklist',
+  atendido_en  timestamptz,
+  creado_en    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS prospectos_creado ON prospectos (creado_en DESC);

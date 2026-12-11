@@ -38,6 +38,26 @@ export function rutasPlataforma(db) {
 
   r.get('/planes', (_req, res) => res.json(PLANES));
 
+  // Prospectos del sitio de venta (checklist o demo). Lo más reciente primero.
+  r.get('/prospectos', async (_req, res) => {
+    const { rows } = await db.query('SELECT * FROM prospectos ORDER BY creado_en DESC LIMIT 500');
+    res.json(rows);
+  });
+  r.post('/prospectos/:id/atendido', async (req, res) => {
+    const { rows: [p] } = await db.query(
+      'UPDATE prospectos SET atendido_en = CASE WHEN atendido_en IS NULL THEN now() ELSE NULL END WHERE id = $1 RETURNING *',
+      [Number(req.params.id)],
+    );
+    if (!p) return res.status(404).json({ error: 'No existe ese prospecto' });
+    res.json(p);
+  });
+  // Borrado definitivo (por ejemplo, si la persona lo pide).
+  r.delete('/prospectos/:id', async (req, res) => {
+    const { rows: [p] } = await db.query('DELETE FROM prospectos WHERE id = $1 RETURNING id', [Number(req.params.id)]);
+    if (!p) return res.status(404).json({ error: 'No existe ese prospecto' });
+    res.json({ ok: true });
+  });
+
   r.get('/empresas', async (_req, res) => {
     const { rows } = await db.query(
       `SELECT e.id, e.nombre, e.rfc, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,

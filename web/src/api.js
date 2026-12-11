@@ -64,6 +64,9 @@ export const plataforma = {
   espacio: (planGb, fresco) => pedir('GET', `/plataforma/espacio?plan_gb=${planGb}${fresco ? '&fresco=1' : ''}`, { headers: rhHeaders() }),
   restaurar: (body) => pedir('POST', '/plataforma/copias/restaurar', { body, headers: rhHeaders() }),
   acceso: (id, body) => pedir('POST', `/plataforma/empresas/${id}/acceso`, { body, headers: rhHeaders() }),
+  prospectos: () => pedir('GET', '/plataforma/prospectos', { headers: rhHeaders() }),
+  atendido: (id) => pedir('POST', `/plataforma/prospectos/${id}/atendido`, { headers: rhHeaders() }),
+  borrarProspecto: (id) => pedir('DELETE', `/plataforma/prospectos/${id}`, { headers: rhHeaders() }),
 };
 
 /** Enlace que se abre una vez en la tablet para dejarla configurada como kiosco. */

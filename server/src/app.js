@@ -11,6 +11,7 @@ import { rutasAuth } from './routes/auth.js';
 import { rutasPlataforma } from './routes/plataforma.js';
 import { rutasExterna } from './routes/externa.js';
 import { rutasWhatsapp } from './routes/whatsapp.js';
+import { rutasPublico } from './routes/publico.js';
 import { pushConfigurado } from './lib/push.js';
 
 // Pantallas ya compiladas (npm run build). En producción las sirve este mismo servidor.
@@ -24,6 +25,7 @@ export function crearApp(db) {
   app.use(express.json({ limit: '4mb', verify: (req, _res, buf) => { if (req.url.startsWith('/api/whatsapp/')) req.cuerpoCrudo = buf; } })); // las fotos llegan en base64
 
   app.get('/api/salud', (_req, res) => res.json({ ok: true, hora_servidor: new Date(), notificaciones: pushConfigurado() }));
+  app.use('/api/publico', rutasPublico(db));
   app.use('/api/auth', rutasAuth(db));
   app.use('/api/plataforma', rutasPlataforma(db));
   app.use('/api/externa', rutasExterna(db));

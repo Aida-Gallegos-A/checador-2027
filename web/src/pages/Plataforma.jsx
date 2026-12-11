@@ -5,6 +5,7 @@ import Marca from '../components/Marca.jsx';
 import { AvisoCuenta } from './Privacidad.jsx';
 import CopiaExterna from './CopiaExterna.jsx';
 import Espacio from './Espacio.jsx';
+import Prospectos from './Prospectos.jsx';
 import WhatsApp from './WhatsApp.jsx';
 import CuentaCliente, { CopiasYBajas, EstadoCuenta } from './CuentaCliente.jsx';
 import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
@@ -195,6 +196,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
             </div>
           )}
         </section>
+        <Prospectos onAviso={setAviso} />
         {import.meta.env.VITE_WHATSAPP === 'true' && <WhatsApp onAviso={setAviso} />}
         <Espacio />
         <CopiaExterna onAviso={setAviso} />

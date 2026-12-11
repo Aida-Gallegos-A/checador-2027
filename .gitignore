@@ -22,3 +22,6 @@ negocio/
 
 # Conexión de la copia externa: nunca al repositorio
 codiwork-conexion*.json
+
+# Sitio de venta: dirección de la app y WhatsApp de ventas (se configuran en cada copia)
+sitio/config.js
