@@ -6,6 +6,7 @@ import { agregarEvento, jsonCanonico, sha256, verificarCadena } from '../lib/cad
 import { comidasPorRevisar, fechaLocal, normalizarDescanso, normalizarHora, sumarDias } from '../lib/jornada.js';
 import { enlace } from '../lib/whatsapp.js';
 import { avisar } from '../lib/avisos.js';
+import { enviarResumenes } from '../firmasSemanales.js';
 import { leerFiscales } from '../lib/fiscal.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
@@ -19,7 +20,7 @@ import { rutasCampo } from './campo.js';
 import { rutasDatos } from './datos.js';
 import { errorDePeriodo, prenomina } from '../prenomina.js';
 import {
-  armarResumen, cupoEmpleados, firmasConCambios, firmasDeSemana, huellaResumen, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
+  cupoEmpleados, firmasConCambios, firmasDeSemana, semanaTerminada, empleadosActivos, estadoFirmas, listarCorrecciones,
   estadoDelDia, incidenciasDe, justificarRetardo, RECORDATORIOS_RH, registrarIncidencia, saldosVacaciones, remotoUltimasSemanas, semanaActual, semanasDeEmpleados, solicitarCorreccion, TIPOS_CHECADA,
 } from '../servicios.js';
 import { UMBRAL_NOM037 } from '../lib/jornada.js';
@@ -905,38 +906,10 @@ export function rutasRh(db) {
   r.post('/firmas/enviar', async (req, res) => {
     const lunes = lunesDeReq({ query: { semana: req.body?.semana } , empresa: req.empresa });
     const soloEmpleado = req.body?.empleado_id ? Number(req.body.empleado_id) : null;
-    const empleados = (await empleadosActivos(db, req.empresa.id)).filter((e) => !soloEmpleado || e.id === soloEmpleado);
     if (!semanaTerminada(req.empresa, lunes)) return res.status(400).json({ error: 'Esta semana aún no termina: se envía a partir del lunes siguiente, con la semana completa.' });
-    const semanas = await semanasDeEmpleados(db, req.empresa, empleados, lunes);
-    const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
-
-    const enviados = [];
-    for (const s of semanas) {
-      const previa = firmas.get(s.empleado.id);
-      if (previa?.estado === 'firmada') continue; // firmada y sin cambios
-      if (previa?.estado === 'pendiente' && !soloEmpleado) continue; // ya tiene uno vigente: usar "recordar"
-
-      const resumen = armarResumen(s, req.empresa.zona_horaria);
-      const codigo = generarCodigo();
-      const sal = generarSal();
-      const evento = await db.transaction((tx) => agregarEvento(tx, {
-        empresa_id: req.empresa.id, empleado_id: s.empleado.id, clase: 'resumen_enviado',
-        datos: {
-          semana: lunes, resumen, hash_resumen: huellaResumen(resumen), reemplaza_firma: previa?.cambio ? previa.resumen_id : undefined,
-          codigo_sal: sal, codigo_hash: hashCodigo(sal, codigo),
-        },
-      }));
-      const extra = Math.round((resumen.extra_dobles + resumen.extra_triples) * 100) / 100;
-      await avisar(db, {
-        empresaId: req.empresa.id, empleado: s.empleado, evento: 'semana_por_firmar', referencia: evento.id,
-        texto: { titulo: req.empresa.nombre, cuerpo: `Tu semana del ${fmtFecha(lunes)} al ${fmtFecha(s.domingo)} está lista para revisar y firmar.`, url: `${urlApp()}/a/${enlace('f', evento.id, codigo)}` },
-        whatsapp: { plantilla: 'codiwork_resumen', variables: [s.empleado.nombre.split(' ')[0], req.empresa.nombre, fmtFecha(lunes), fmtFecha(s.domingo), resumen.ordinarias, extra], boton: enlace('f', evento.id, codigo) },
-      });
-      enviados.push({
-        empleado_id: s.empleado.id, empleado: s.empleado.nombre, resumen_id: evento.id, resumen,
-        ...(process.env.MODO_DEMO === 'true' ? { codigo_demo: codigo } : {}),
-      });
-    }
+    const enviados = (await enviarResumenes(db, req.empresa, lunes, { soloEmpleado })).map(({ codigo, ...e }) => ({
+      ...e, ...(process.env.MODO_DEMO === 'true' ? { codigo_demo: codigo } : {}),
+    }));
     res.json({ semana: lunes, enviados });
   });
 

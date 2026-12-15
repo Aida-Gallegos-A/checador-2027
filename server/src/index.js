@@ -2,6 +2,7 @@ import { crearDb } from './db.js';
 import { crearApp } from './app.js';
 import { tareasDiarias } from './respaldos.js';
 import { avisosProgramados } from './programados.js';
+import { envioSemanalAutomatico } from './firmasSemanales.js';
 import { asegurarUsuarioPlataforma, avisarAltaPendiente } from './routes/plataforma.js';
 
 // Sin await de nivel superior: el servidor de Hostinger (LiteSpeed) carga este archivo con require().
@@ -30,7 +31,9 @@ async function iniciar() {
   setTimeout(revisar, 15_000).unref();
   setInterval(revisar, 60 * 60 * 1000).unref();
   // Avisos de jornada abierta y comida no registrada.
-  const programados = () => avisosProgramados(db).catch((e) => console.error('Avisos:', e));
+  // Firmas: desde el lunes a mediodía la semana anterior se envía sola a quien no la tenga.
+  const programados = () => avisosProgramados(db).catch((e) => console.error('Avisos:', e))
+    .then(() => envioSemanalAutomatico(db)).catch((e) => console.error('Firmas automáticas:', e));
   setTimeout(programados, 30_000).unref();
   setInterval(programados, 60 * 60 * 1000).unref();
 

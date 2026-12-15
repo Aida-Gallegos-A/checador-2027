@@ -585,8 +585,9 @@ function Firmas({ semana, version, onCambio, onAviso }) {
       {d.terminada ? (
         <div className="acciones">
           <button className="boton" onClick={() => enviar()}>Generar resúmenes para firmar</button>
+          <span className="tenue">La semana pasada sale sola cada lunes a las 12:00 a quien no la tenga; resuelve antes las faltas y correcciones.</span>
         </div>
-      ) : <p className="nota-alerta">Esta semana aún no termina. Los resúmenes se envían a partir del lunes siguiente, con la semana completa.</p>}
+      ) : <p className="nota-alerta">Esta semana aún no termina. Los resúmenes salen solos el lunes siguiente a las 12:00, con la semana completa; ese lunes también puedes enviarlos tú antes.</p>}
       {error && <p className="error">{error}</p>}
       <div className="tabla-scroll">
         <table>
