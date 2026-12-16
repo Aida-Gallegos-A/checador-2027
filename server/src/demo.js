@@ -22,29 +22,30 @@ export async function sembrarDemo(db) {
     [ZONA],
   );
   const E = empresa.id;
-  await db.query(
-    `INSERT INTO centros (empresa_id, nombre, token_kiosco_hash) VALUES ($1, 'Oficina central', $2)`,
+  const { rows: [centro] } = await db.query(
+    `INSERT INTO centros (empresa_id, nombre, token_kiosco_hash, registro_patronal) VALUES ($1, 'Oficina central', $2, 'Y5412345109') RETURNING id`,
     [E, hashToken(TOKEN_KIOSCO)],
   );
 
+  // CURP ficticias con formato válido. Luis queda sin CURP para que se vea el aviso de datos que pide la STPS.
   const personas = [
-    { numero: '001', nombre: 'Juan Pérez', puesto: 'Almacenista', modalidad: 'presencial', pin: '1234', telefono: '+525500000001', hora_entrada: '08:00' },
-    { numero: '002', nombre: 'Ana López', puesto: 'Recepcionista', modalidad: 'presencial', pin: '5678', telefono: '+525500000002', hora_entrada: '08:30' },
-    { numero: '003', nombre: 'Pedro Ramírez', puesto: 'Guardia (12x12)', modalidad: 'campo', pin: '4321', telefono: '+525500000003' },
-    { numero: '004', nombre: 'María Torres', puesto: 'Analista', modalidad: 'home_office', pin: '8765', telefono: '+525500000004', hora_entrada: '09:00' },
+    { numero: '001', nombre: 'Juan Pérez', curp: 'PEJU850312HDFRRN09', puesto: 'Almacenista', modalidad: 'presencial', pin: '1234', telefono: '+525500000001', hora_entrada: '08:00' },
+    { numero: '002', nombre: 'Ana López', curp: 'LOAN900715MDFPNN06', puesto: 'Recepcionista', modalidad: 'presencial', pin: '5678', telefono: '+525500000002', hora_entrada: '08:30' },
+    { numero: '003', nombre: 'Pedro Ramírez', curp: 'RAPE880101HMCMDD01', puesto: 'Guardia (12x12)', modalidad: 'campo', pin: '4321', telefono: '+525500000003' },
+    { numero: '004', nombre: 'María Torres', curp: 'TOMA920520MJCRRR09', puesto: 'Analista', modalidad: 'home_office', pin: '8765', telefono: '+525500000004', hora_entrada: '09:00' },
     { numero: '005', nombre: 'Luis Navarro', puesto: 'Contador', modalidad: 'hibrido', pin: '2468', telefono: '+525500000005', hora_entrada: '09:00' },
   ];
   const emp = {};
   for (const p of personas) {
     const { rows: [r] } = await db.query(
-      `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, pin_indice, hora_entrada)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-      [E, p.numero, p.nombre, p.puesto, p.telefono, p.modalidad, indicePin(E, p.pin), p.hora_entrada ?? null],
+      `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, pin_indice, hora_entrada, curp, centro_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [E, p.numero, p.nombre, p.puesto, p.telefono, p.modalidad, indicePin(E, p.pin), p.hora_entrada ?? null, p.curp ?? null, p.modalidad === 'campo' ? null : centro.id],
     );
     emp[p.pin] = r.id;
     await db.transaction((tx) => agregarEvento(tx, {
       empresa_id: E, empleado_id: r.id, clase: 'nota',
-      datos: { asunto: 'alta_empleado', numero: p.numero, nombre: p.nombre, modalidad: p.modalidad, tipo_jornada: 'diurna', registrado_por: 'Demo' },
+      datos: { asunto: 'alta_empleado', numero: p.numero, nombre: p.nombre, curp: p.curp ?? null, puesto: p.puesto, modalidad: p.modalidad, tipo_jornada: 'diurna', registrado_por: 'Demo' },
     }));
     // Convenio enviado por WhatsApp; Juan, Ana y Pedro ya lo firmaron, María está pendiente.
     const { convenio_id } = await enviarConvenio(db, empresa, { id: r.id, ...p, tipo_jornada: 'diurna' }, { enviadoPor: 'Demo' });

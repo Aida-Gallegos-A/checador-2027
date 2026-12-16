@@ -11,11 +11,12 @@ import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jo
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { instanteLocal } from '../src/servicios.js';
 import { envioSemanalAutomatico } from '../src/firmasSemanales.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 const J = { 'content-type': 'application/json' };
 const Z = 'America/Mexico_City';
 let db, server, base, dir, RH, RHB, K, KB, juan, pedro, ana, lunesActual, pasado;
-const api = async (m, p, h, b) => { const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const api = async (m, p, h, b) => { const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(completarAlta(m, p, b)) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const entrar = async (c) => ({ ...J, authorization: 'Bearer ' + (await api('POST', '/auth/entrar', J, { correo: c, contrasena: 'clave-larga-1' })).body.token });
 const pendientes = async (kiosco, pin) => (await api('POST', '/kiosco/pendientes', kiosco, { pin })).body.pendientes.filter((p) => p.tipo === 'semana');
 const enviadosDe = async (empleadoId) => (await db.query(`SELECT datos FROM bitacora WHERE empleado_id = $1 AND clase = 'resumen_enviado' ORDER BY id`, [empleadoId])).rows.map((r) => r.datos);

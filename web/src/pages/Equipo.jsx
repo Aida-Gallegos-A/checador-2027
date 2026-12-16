@@ -136,6 +136,8 @@ function Usuarios({ yo, onAviso }) {
 function Kioscos({ esAdmin, onAviso }) {
   const [lista, setLista] = useState(null);
   const [nombre, setNombre] = useState(null);
+  const [registro, setRegistro] = useState('');
+  const [editando, setEditando] = useState(null); // { id, registro }
   const [enlace, setEnlace] = useState(null);
   const [error, setError] = useState(null);
   const [version, setVersion] = useState(0);
@@ -146,10 +148,22 @@ function Kioscos({ esAdmin, onAviso }) {
     e.preventDefault();
     setError(null);
     try {
-      const c = await rh.altaCentro(nombre);
+      const c = await rh.altaCentro(nombre, registro);
       setEnlace({ nombre: c.nombre, url: enlaceKiosco(c.token) });
       setNombre(null);
+      setRegistro('');
       setVersion((v) => v + 1);
+    } catch (err) { setError(err.message); }
+  }
+
+  async function guardarRegistro(e) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const c = await rh.editarCentro(editando.id, { registro_patronal: editando.registro });
+      setEditando(null);
+      setVersion((v) => v + 1);
+      onAviso(`Registro patronal de "${c.nombre}" guardado. El cambio quedó en la bitácora.`);
     } catch (err) { setError(err.message); }
   }
 
@@ -182,6 +196,9 @@ function Kioscos({ esAdmin, onAviso }) {
       {nombre !== null && (
         <form className="formulario" onSubmit={crear}>
           <label>¿Dónde estará?<input required value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Entrada de la bodega" autoFocus /></label>
+          <label>Registro patronal IMSS de este centro (opcional)
+            <input className="mono" value={registro} maxLength={14} onChange={(e) => setRegistro(e.target.value.toUpperCase())} placeholder="Solo si es distinto al de la empresa" />
+          </label>
           <div className="acciones">
             <button className="boton">Crear y ver enlace</button>
             <button type="button" className="boton-secundario" onClick={() => setNombre(null)}>Cancelar</button>
@@ -194,10 +211,24 @@ function Kioscos({ esAdmin, onAviso }) {
         <ul className="registros">
           {lista.map((c) => (
             <li key={c.id}>
-              <span><strong>{c.nombre}</strong></span>
+              <span><strong>{c.nombre}</strong>
+                <br /><small className="tenue">{c.registro_patronal ? <>Reg. patronal <span className="mono">{c.registro_patronal}</span></> : 'Usa el registro patronal de la empresa'} · {c.empleados} {c.empleados === 1 ? 'trabajador asignado' : 'trabajadores asignados'}</small>
+                {editando?.id === c.id && (
+                  <form className="formulario" onSubmit={guardarRegistro}>
+                    <label>Registro patronal IMSS
+                      <input className="mono" autoFocus value={editando.registro} maxLength={14} onChange={(e) => setEditando({ ...editando, registro: e.target.value.toUpperCase() })} placeholder="Vacío = el de la empresa" />
+                    </label>
+                    <div className="acciones">
+                      <button className="boton">Guardar</button>
+                      <button type="button" className="boton-secundario" onClick={() => setEditando(null)}>Cancelar</button>
+                    </div>
+                  </form>
+                )}
+              </span>
               <span className={c.activo ? '' : 'tenue'}>{c.activo ? 'Activo' : 'Desactivado'}</span>
               {esAdmin && (
                 <span className="celda-acciones">
+                  <button className="enlace" onClick={() => setEditando({ id: c.id, registro: c.registro_patronal ?? '' })}>Registro patronal</button>
                   <button className="enlace" onClick={() => nuevoEnlace(c, false)}>{c.activo ? 'Enlace nuevo' : 'Reactivar con enlace nuevo'}</button>
                   {c.activo && <button className="enlace texto-critico" onClick={() => nuevoEnlace(c, true)}>Desactivar</button>}
                 </span>

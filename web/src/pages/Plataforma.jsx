@@ -242,7 +242,7 @@ function Uso({ activos, limite }) {
 }
 
 function NuevaEmpresa({ planes, onCancelar, onCreada }) {
-  const [f, setF] = useState({ ...FISCALES_VACIOS, plan: 'esencial', limite_empleados: planes.esencial.limite, dias_prueba: 14, admin_nombre: '', admin_correo: '' });
+  const [f, setF] = useState({ ...FISCALES_VACIOS, registro_patronal: '', plan: 'esencial', limite_empleados: planes.esencial.limite, dias_prueba: 14, admin_nombre: '', admin_correo: '' });
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -257,7 +257,7 @@ function NuevaEmpresa({ planes, onCancelar, onCreada }) {
     <form className="formulario" onSubmit={enviar}>
       <div className="dos-columnas">
         <label>Razón social (como en la constancia, sin «S.A. de C.V.»)<input required value={f.nombre} onChange={set('nombre')} placeholder="TALLER RUIZ" autoFocus /></label>
-        <span />
+        <label>Registro patronal IMSS (opcional)<input className="mono" value={f.registro_patronal} maxLength={14} onChange={(e) => setF({ ...f, registro_patronal: e.target.value.toUpperCase() })} placeholder="Y5412345109" /></label>
       </div>
       <DatosFiscales f={f} setF={setF} />
       <div className="dos-columnas">
@@ -324,7 +324,7 @@ function EditarCuenta({ empresa, planes, onCerrar, onGuardada }) {
 }
 
 function EditarFiscales({ empresa, onCerrar, onGuardada }) {
-  const [f, setF] = useState(() => Object.fromEntries(['nombre', ...Object.keys(FISCALES_VACIOS)].map((k) => [k, empresa[k] ?? ''])));
+  const [f, setF] = useState(() => Object.fromEntries(['nombre', 'registro_patronal', ...Object.keys(FISCALES_VACIOS)].map((k) => [k, empresa[k] ?? ''])));
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
 
@@ -344,6 +344,7 @@ function EditarFiscales({ empresa, onCerrar, onGuardada }) {
         <form className="formulario" onSubmit={guardar}>
           <label>Razón social (como en la constancia, sin «S.A. de C.V.»)<input required value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
           <DatosFiscales f={f} setF={setF} />
+          <label>Registro patronal IMSS (opcional)<input className="mono" value={f.registro_patronal} maxLength={14} onChange={(e) => setF({ ...f, registro_patronal: e.target.value.toUpperCase() })} /></label>
           <p className="tenue">El cambio queda en la bitácora de la empresa. Los convenios ya firmados conservan su texto.</p>
           {error && <p className="error">{error}</p>}
           <div className="acciones">

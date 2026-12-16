@@ -9,6 +9,7 @@ import { crearApp } from '../src/app.js';
 import { agregarEvento, verificarCadena } from '../src/lib/cadena.js';
 import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jornada.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 let db, server, base, storage;
 const RH = { authorization: '', 'content-type': 'application/json' };
@@ -16,7 +17,7 @@ const JSON_ = { 'content-type': 'application/json' };
 const ZONA = 'America/Mexico_City';
 
 const api = async (metodo, ruta, headers, body) => {
-  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(completarAlta(metodo, ruta, body)) : undefined });
   const tipo = r.headers.get('content-type') ?? '';
   return { status: r.status, body: tipo.includes('json') ? await r.json() : await r.text() };
 };

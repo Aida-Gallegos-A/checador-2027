@@ -4,7 +4,7 @@ import { MODALIDADES, rh } from '../api.js';
 import { descargarPines, descargarPlantilla, leerArchivoEmpleados } from '../excel.js';
 
 const ACCION = { crear: 'Nuevo', actualizar: 'Actualizar', sin_cambios: 'Sin cambios', error: 'Con error' };
-const CAMPOS = { nombre: 'nombre', puesto: 'puesto', telefono: 'teléfono', modalidad: 'modalidad', tipo_jornada: 'jornada', hora_entrada: 'hora de entrada' };
+const CAMPOS = { nombre: 'nombre', curp: 'CURP', puesto: 'puesto', telefono: 'teléfono', modalidad: 'modalidad', tipo_jornada: 'jornada', hora_entrada: 'hora de entrada' };
 
 export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
   const [paso, setPaso] = useState('archivo'); // archivo | revision | listo
@@ -96,6 +96,7 @@ export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
               <Chip activo={filtro === 'avisos'} onClick={() => setFiltro('avisos')}>Avisos {previa.filas.filter((f) => f.avisos.length).length}</Chip>
             </div>
             {!previa.columnas.includes('telefono') && <p className="tenue">El archivo no trae columna de teléfono (es opcional).</p>}
+            {!previa.columnas.includes('curp') && <p className="nota-alerta">El archivo no trae columna de CURP. Los nuevos no se pueden dar de alta sin ella (la pide la STPS); descarga la plantilla nueva.</p>}
             {previa.resumen.errores > 0 && (
               <p className="nota-alerta">Las {previa.resumen.errores} filas con error <strong>no se importarán</strong>. Corrígelas en tu Excel y vuelve a subirlo (las que ya existan solo se actualizan), o importa las demás ahora.</p>
             )}
@@ -108,7 +109,7 @@ export default function ImportarEmpleados({ empresa, onCerrar, onImportado }) {
                       <td className="tenue">{f.fila}</td>
                       <td><span className={`estado accion-${f.accion}`}>{ACCION[f.accion]}</span></td>
                       <td>{f.numero}</td>
-                      <td>{f.nombre}<br /><span className="tenue">{f.puesto}</span></td>
+                      <td>{f.nombre}<br /><span className="tenue">{[f.puesto, f.curp].filter(Boolean).join(' · ')}</span></td>
                       <td>{MODALIDADES[f.modalidad] ?? '—'}{f.tipo_jornada && f.tipo_jornada !== 'diurna' ? ` · ${f.tipo_jornada}` : ''}</td>
                       <td>{f.telefono ?? '—'}</td>
                       <td>

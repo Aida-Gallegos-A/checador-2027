@@ -484,3 +484,17 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .fila-ausencia td { background: var(--fondo); }
 .saldo-vacaciones { margin-top: 1rem; }
 .saldo-vacaciones h3 { margin-top: 0; }
+
+/* ---------- Datos que pide la STPS (CURP, puesto, registro patronal) ---------- */
+.mono { font-family: ui-monospace, 'JetBrains Mono', Consolas, monospace; letter-spacing: 0.02em; }
+.datos-obligatorios { border-left: 4px solid var(--alerta, #b45309); }
+.datos-obligatorios h2 { margin-bottom: 0.25rem; }
+.faltantes { list-style: none; margin: 0.75rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.faltante { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 0.6rem; align-items: end;
+  padding: 0.6rem 0; border-top: 1px solid var(--borde, #e5e7eb); }
+.faltante label { display: grid; gap: 0.2rem; font-size: 0.85rem; }
+.faltante input, .faltante .boton-secundario { min-height: 44px; }
+.faltante-error { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 720px) {
+  .faltante { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+}

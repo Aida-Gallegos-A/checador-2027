@@ -10,6 +10,7 @@ import { crearApp } from '../src/app.js';
 import { verificarCadena } from '../src/lib/cadena.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { distanciaM, evaluarUbicacion, horaDeEnvio, normalizarGps } from '../src/lib/campo.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 let db, server, base, storage, RH, RHB, YO, pedro, sitio, sitio2, sitioB;
 const J = { 'content-type': 'application/json' };
@@ -18,7 +19,7 @@ const EN_SITIO = { lat: 19.4326, lng: -99.1332, precision_m: 10 };
 const LEJOS = { lat: 19.36, lng: -99.18, precision_m: 10 };
 
 const api = async (metodo, ruta, headers, body) => {
-  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(completarAlta(metodo, ruta, body)) : undefined });
   const tipo = r.headers.get('content-type') ?? '';
   return { status: r.status, body: tipo.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 };

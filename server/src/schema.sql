@@ -380,3 +380,12 @@ CREATE TABLE IF NOT EXISTS prospectos (
   creado_en    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS prospectos_creado ON prospectos (creado_en DESC);
+
+-- ---------- Lineamientos de la STPS (DOF 16-dic-2026): datos obligatorios del registro ----------
+-- Empresa: RFC o registro patronal IMSS. Si tiene varios registros patronales, cada centro de trabajo lleva el suyo.
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS registro_patronal text;
+ALTER TABLE centros ADD COLUMN IF NOT EXISTS registro_patronal text;
+-- Trabajador: CURP (única dentro de la empresa) y centro de trabajo al que pertenece. El puesto ya existía.
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS curp text;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS centro_id int REFERENCES centros(id);
+CREATE UNIQUE INDEX IF NOT EXISTS empleados_curp ON empleados (empresa_id, curp) WHERE curp IS NOT NULL;

@@ -11,6 +11,7 @@ import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jo
 import { hashToken, indicePin } from '../src/lib/seguridad.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { asegurarUsuarioPlataforma, codigoAltaPlataforma } from '../src/routes/plataforma.js';
+import { completarAlta, curpPrueba } from './ayuda-identidad.js';
 
 let db, server, base, storage;
 const RH = { authorization: '', 'content-type': 'application/json' };
@@ -20,7 +21,7 @@ const KIOSCO = { 'x-kiosco-token': 'kiosco-prueba', 'content-type': 'application
 const FOTO = 'data:image/jpeg;base64,' + Buffer.from('foto-de-prueba').toString('base64');
 
 const api = async (metodo, ruta, headers, body) => {
-  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(completarAlta(metodo, ruta, body)) : undefined });
   const tipo = r.headers.get('content-type') ?? '';
   return { status: r.status, body: tipo.includes('json') ? await r.json() : await r.text() };
 };
@@ -194,11 +195,11 @@ test('empleados: alta con PIN generado, cambio de PIN, edición y baja', async (
 
 test('importación: vista previa sin guardar, errores por fila, alta y actualización', async () => {
   const filas = [
-    { fila: 2, numero: '010', nombre: '  Laura   Méndez ', modalidad: 'Campo', jornada: 'Nocturna', telefono: '55 1234 5678' },
-    { fila: 3, numero: '011', nombre: 'Carlos Ortiz', modalidad: 'oficina', telefono: '' },
-    { fila: 4, numero: '012', nombre: 'Sofía Herrera', modalidad: 'Home Office', pin: '77' },
-    { fila: 5, numero: '010', nombre: 'Repetido', modalidad: 'Campo' },
-    { fila: 6, numero: '', nombre: 'Sin número', modalidad: 'marte' },
+    { fila: 2, numero: '010', nombre: '  Laura   Méndez ', curp: curpPrueba(), puesto: 'Guardia', modalidad: 'Campo', jornada: 'Nocturna', telefono: '55 1234 5678' },
+    { fila: 3, numero: '011', nombre: 'Carlos Ortiz', curp: curpPrueba(), puesto: 'Analista', modalidad: 'oficina', telefono: '' },
+    { fila: 4, numero: '012', nombre: 'Sofía Herrera', curp: curpPrueba(), puesto: 'Analista', modalidad: 'Home Office', pin: '77' },
+    { fila: 5, numero: '010', nombre: 'Repetido', curp: curpPrueba(), puesto: 'Guardia', modalidad: 'Campo' },
+    { fila: 6, numero: '', nombre: 'Sin número', curp: curpPrueba(), puesto: 'Guardia', modalidad: 'marte' },
     { fila: 7, numero: '1', nombre: 'Juan Pérez', modalidad: 'presencial', puesto: 'Supervisor' }, // ya existe
     { fila: 8, numero: '013', nombre: 'Tel malo', modalidad: 'campo', telefono: '123' },
   ];
@@ -494,7 +495,7 @@ test('varias empresas: la plataforma abre una cuenta y cada empresa ve solo lo s
   const tercero = await api('POST', '/rh/empleados', MARTA, { numero: '3', nombre: 'Beto', modalidad: 'presencial' });
   assert.equal(tercero.status, 403);
   assert.match(tercero.body.error, /hasta 2/);
-  const filas = [{ fila: 2, numero: '9', nombre: 'Cris', modalidad: 'presencial' }];
+  const filas = [{ fila: 2, numero: '9', nombre: 'Cris', curp: curpPrueba(), puesto: 'Cajera', modalidad: 'presencial' }];
   assert.ok((await api('POST', '/rh/empleados/importar', MARTA, { filas })).body.resumen.limite, 'la vista previa avisa');
   assert.equal((await api('POST', '/rh/empleados/importar', MARTA, { filas, confirmar: true })).status, 403);
   assert.equal((await api('PATCH', `/rh/empleados/${pepe.body.id}`, MARTA, { activo: false })).status, 200);

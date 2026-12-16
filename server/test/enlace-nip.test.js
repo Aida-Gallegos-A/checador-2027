@@ -10,11 +10,12 @@ import { crearApp } from '../src/app.js';
 import { agregarEvento } from '../src/lib/cadena.js';
 import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jornada.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 const J = { 'content-type': 'application/json' };
 const Z = 'America/Mexico_City';
 let db, server, base, raiz, dir, RH, RHB, K, KB, juan, luis, ana, pasado;
-const api = async (m, p, h, b) => { const r = await fetch(base + p, { method: m, headers: h ?? J, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const api = async (m, p, h, b) => { const r = await fetch(base + p, { method: m, headers: h ?? J, body: b ? JSON.stringify(completarAlta(m, p, b)) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const entrar = async (c) => ({ ...J, authorization: 'Bearer ' + (await api('POST', '/auth/entrar', J, { correo: c, contrasena: 'clave-larga-1' })).body.token });
 const notas = async (id, asunto) => (await db.query(`SELECT datos FROM bitacora WHERE empleado_id = $1 AND datos->>'asunto' = $2 ORDER BY id`, [id, asunto])).rows.map((r) => r.datos);
 const token = (url) => url.split('/e/')[1];

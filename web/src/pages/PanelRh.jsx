@@ -13,6 +13,7 @@ import Incidencia from '../components/Incidencia.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { AUSENCIAS, ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
+import DatosObligatorios from '../components/DatosObligatorios.jsx';
 
 const SECCIONES = { resumen: 'Resumen', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
@@ -151,9 +152,12 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
       {aviso && <div className="aviso" role="status">{aviso}<button onClick={() => setAviso(null)} aria-label="Cerrar">×</button></div>}
 
       <main className="panel-contenido">
+        {(seccion === 'resumen' || seccion === 'empleados') && (
+          <DatosObligatorios version={version} onCambio={recargar} onIrAEmpresa={() => setSeccion('empresa')} />
+        )}
         {seccion === 'resumen' && datos && <div className={cargando ? 'contenido-cargando' : ''}><Resumen datos={datos} semana={semana} esActual={semana === semanaHoy} onCambio={recargar} onAviso={setAviso} /></div>}
         {seccion === 'hoy' && <Hoy onAviso={setAviso} />}
-        {seccion === 'empleados' && <Empleados empresa={datos?.empresa} onCambio={recargar} onAviso={setAviso} />}
+        {seccion === 'empleados' && <Empleados version={version} empresa={datos?.empresa} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'correcciones' && <Correcciones version={version} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'firmas' && semana && <Firmas semana={semana} version={version} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'integridad' && semana && <Integridad semana={semana} />}

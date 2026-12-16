@@ -37,7 +37,10 @@ const BANDERA = {
 export async function generarExpediente(db, empresa, { empleadoId, desde, hasta, generadoPor }) {
   const zona = empresa.zona_horaria;
   const { rows: [emp] } = await db.query(
-    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, activo, creado_en FROM empleados WHERE id = $1 AND empresa_id = $2`,
+    `SELECT e.id, e.numero, e.nombre, e.curp, e.puesto, e.telefono, e.modalidad, e.tipo_jornada, e.hora_entrada, e.dias_descanso, e.fecha_ingreso, e.activo, e.creado_en,
+            c.nombre AS centro, c.registro_patronal AS registro_centro
+       FROM empleados e LEFT JOIN centros c ON c.id = e.centro_id AND c.empresa_id = e.empresa_id
+      WHERE e.id = $1 AND e.empresa_id = $2`,
     [empleadoId, empresa.id],
   );
   if (!emp) return null;
@@ -200,10 +203,13 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   claveValor([
     ['Empresa (patrón)', nombreLegal(empresa)],
     ['RFC', empresa.rfc ?? 'No capturado'],
+    ['Registro patronal IMSS', emp.registro_centro ?? empresa.registro_patronal ?? 'No capturado'],
     ['Domicilio', empresa.domicilio ?? 'No capturado'],
     ['Trabajador', emp.nombre],
+    ['CURP', emp.curp ?? 'No capturada'],
     ['Número de empleado', emp.numero],
-    ['Puesto', emp.puesto ?? '-'],
+    ['Puesto o categoría', emp.puesto ?? 'No capturado'],
+    ...(emp.centro ? [['Centro de trabajo', emp.centro]] : []),
     ['Modalidad', MODALIDAD[emp.modalidad]],
     ['Tipo de jornada', emp.tipo_jornada],
     ['Estado', emp.activo ? 'Activo' : 'Baja'],

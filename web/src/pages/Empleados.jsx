@@ -6,7 +6,7 @@ import CompartirEnlace from '../components/CompartirEnlace.jsx';
 import VincularCelular from '../components/VincularCelular.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
-const VACIO = { numero: '', nombre: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', fecha_ingreso: '', pin: '', enviar_convenio: true };
+const VACIO = { numero: '', nombre: '', curp: '', centro_id: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', fecha_ingreso: '', pin: '', enviar_convenio: true };
 // Lunes primero, como se lee la semana. El número es el día (0 = domingo).
 const DIAS = [[1, 'Lun', 'lunes'], [2, 'Mar', 'martes'], [3, 'Mié', 'miércoles'], [4, 'Jue', 'jueves'], [5, 'Vie', 'viernes'], [6, 'Sáb', 'sábado'], [0, 'Dom', 'domingo']];
 const listaDescanso = (t) => (t ? t.split(',').map(Number) : []);
@@ -22,7 +22,7 @@ const CLASE_CONVENIO = { firmado: 'firmada', pendiente: 'pendiente', rechazado: 
 /** Texto del aviso con el enlace de demo para abrir la firma (en producción no se muestra). */
 const enlaceDemo = (c) => (c?.codigo_demo ? <> · Demo: <a href={'#/convenio/' + c.convenio_id} target="_blank" rel="noreferrer">abrir convenio</a> con el código <strong>{c.codigo_demo}</strong></> : null);
 
-export default function Empleados({ empresa, onCambio, onAviso }) {
+export default function Empleados({ empresa, version, onCambio, onAviso }) {
   const [lista, setLista] = useState(null);
   const [importando, setImportando] = useState(false);
   const [form, setForm] = useState(null); // null | { modo: 'alta' | 'editar', datos }
@@ -31,11 +31,12 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
   const [convenios, setConvenios] = useState(null);
   const [enlace, setEnlace] = useState(null);
   const [vincular, setVincular] = useState(null);
+  const [centros, setCentros] = useState([]);
 
-  const cargar = () => Promise.all([rh.empleados(), rh.convenios()])
-    .then(([l, c]) => { setLista(l); setConvenios(c); })
+  const cargar = () => Promise.all([rh.empleados(), rh.convenios(), rh.centros()])
+    .then(([l, c, ct]) => { setLista(l); setConvenios(c); setCentros(ct); })
     .catch((e) => setError(e.message));
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => { cargar(); }, [version]); // también cuando se completan datos desde el aviso de la STPS
 
   const listo = async (mensaje) => { setForm(null); setError(null); await cargar(); onCambio(); onAviso(mensaje); };
 
@@ -49,7 +50,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
           {r.convenio && <> Su convenio quedó listo para firmar en la tablet o en Mi checador{enlaceDemo(r.convenio)}.</>}</span>);
       } else {
         await rh.editarEmpleado(d.id, {
-          nombre: d.nombre, puesto: d.puesto, telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
+          nombre: d.nombre, curp: d.curp, puesto: d.puesto, centro_id: d.centro_id ?? '', telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
           hora_entrada: d.hora_entrada ?? '', dias_descanso: d.dias_descanso ?? '', fecha_ingreso: d.fecha_ingreso ?? '', sin_evidencia: Boolean(d.sin_evidencia),
         });
         await listo(`Cambios de ${d.nombre} guardados.`);
@@ -165,7 +166,10 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
             {visibles.map((e) => (
               <tr key={e.id} className={e.activo ? '' : 'fila-baja'}>
                 <td>{e.numero}</td>
-                <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}<br /><span className="tenue">{e.puesto}</span></td>
+                <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}
+                  <br /><span className="tenue">{e.puesto ?? <span className="texto-alerta">Sin puesto</span>}</span>
+                  <br /><small className={e.curp ? 'tenue mono' : 'texto-alerta'}>{e.curp ?? 'Sin CURP'}</small>
+                  {centros.length > 1 && e.centro_id && <><br /><small className="tenue">{centros.find((c) => c.id === e.centro_id)?.nombre}</small></>}</td>
                 <td>{MODALIDADES[e.modalidad]}</td>
                 <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}
                   <br /><span className="tenue">{textoDescanso(e.dias_descanso)}</span>
@@ -196,7 +200,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
                   })()}
                 </td>
                 <td className="celda-acciones">
-                  {e.activo && <button className="enlace" onClick={() => { setError(null); setForm({ modo: 'editar', datos: { ...e, puesto: e.puesto ?? '', telefono: e.telefono ?? '' } }); }}>Editar</button>}
+                  {e.activo && <button className="enlace" onClick={() => { setError(null); setForm({ modo: 'editar', datos: { ...e, curp: e.curp ?? '', puesto: e.puesto ?? '', telefono: e.telefono ?? '', centro_id: e.centro_id ?? '', tenia_curp: Boolean(e.curp), tenia_puesto: Boolean(e.puesto) } }); }}>Editar</button>}
                   {e.activo && <button className="enlace" onClick={() => cambiarPin(e)}>Nuevo PIN</button>}
                   {e.activo && <button className="enlace" onClick={() => restablecerNip(e)}>Restablecer NIP</button>}
                   {e.activo && <button className="enlace" onClick={() => setVincular(e)}>{e.celular ? 'Cambiar celular' : 'Vincular celular'}</button>}
@@ -224,7 +228,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
               <h2>{form.modo === 'alta' ? 'Alta de empleado' : `Editar a ${form.datos.nombre}`}</h2>
               <button className="cerrar" onClick={() => setForm(null)} aria-label="Cerrar">×</button>
             </header>
-            <FormEmpleado form={form} setForm={setForm} onSubmit={guardar} error={error} />
+            <FormEmpleado form={form} setForm={setForm} onSubmit={guardar} error={error} centros={centros} />
             {form.modo === 'editar' && <SaldoVacaciones empleado={form.datos} onCambio={cargar} onAviso={onAviso} />}
           </div>
         </div>
@@ -233,7 +237,7 @@ export default function Empleados({ empresa, onCambio, onAviso }) {
   );
 }
 
-function FormEmpleado({ form, setForm, onSubmit, error }) {
+function FormEmpleado({ form, setForm, onSubmit, error, centros }) {
   const d = form.datos;
   const set = (k) => (e) => setForm({ ...form, datos: { ...d, [k]: e.target.value } });
   const alta = form.modo === 'alta';
@@ -248,7 +252,25 @@ function FormEmpleado({ form, setForm, onSubmit, error }) {
         </label>
       </div>
       <label>Nombre completo<input required value={d.nombre} onChange={set('nombre')} autoFocus /></label>
-      <label>Puesto<input value={d.puesto} onChange={set('puesto')} placeholder="Guardia, chofer, analista…" /></label>
+      <div className="dos-columnas">
+        <label>CURP
+          <input required={alta || d.tenia_curp} value={d.curp ?? ''} maxLength={18} autoCapitalize="characters" spellCheck={false} className="mono"
+            onChange={(e) => setForm({ ...form, datos: { ...d, curp: e.target.value.toUpperCase().replace(/\s/g, '') } })} placeholder="18 caracteres" />
+          <small className="tenue">Está en su acta de nacimiento o en gob.mx/curp. La pide la STPS.</small>
+        </label>
+        <label>Puesto o categoría
+          <input required={alta || d.tenia_puesto} value={d.puesto} onChange={set('puesto')} placeholder="Guardia, chofer, analista…" />
+        </label>
+      </div>
+      {centros.length > 1 && (
+        <label>Centro de trabajo
+          <select value={d.centro_id ?? ''} onChange={set('centro_id')}>
+            <option value="">Sin asignar</option>
+            {centros.map((c) => <option key={c.id} value={c.id}>{c.nombre}{c.registro_patronal ? ` · reg. patronal ${c.registro_patronal}` : ''}</option>)}
+          </select>
+          <small className="tenue">Sirve para su registro patronal y para contar trabajadores por centro.</small>
+        </label>
+      )}
       <div className="dos-columnas">
         <label>Modalidad
           <select value={d.modalidad} onChange={set('modalidad')}>

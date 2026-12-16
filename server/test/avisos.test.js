@@ -12,6 +12,7 @@ import { inicioDelDiaLocal, fechaLocal } from '../src/lib/jornada.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { cifrar } from '../src/lib/whatsapp.js';
 import { avisosProgramados } from '../src/programados.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 let db, server, base, dir, A, B, juan, ana;
 const J = { 'content-type': 'application/json' };
@@ -38,7 +39,7 @@ before(async () => {
   const entrar = async (c) => ({ ...J, authorization: `Bearer ${(await (await fetch(`${base}/auth/entrar`, { method: 'POST', headers: J, body: JSON.stringify({ correo: c, contrasena: 'clave-larga-1' }) })).json()).token}` });
   A = await entrar('a@a.mx');
   B = await entrar('b@b.mx');
-  const alta = async (H, numero, nombre) => (await (await fetch(`${base}/rh/empleados`, { method: 'POST', headers: H, body: JSON.stringify({ numero, nombre, modalidad: 'presencial', telefono: '5511112222', enviar_convenio: false }) })).json());
+  const alta = async (H, numero, nombre) => (await (await fetch(`${base}/rh/empleados`, { method: 'POST', headers: H, body: JSON.stringify(completarAlta('POST', '/rh/empleados', { numero, nombre, modalidad: 'presencial', telefono: '5511112222', enviar_convenio: false })) })).json());
   juan = await alta(A, '1', 'Juan');
   ana = await alta(B, '1', 'Ana');
 });

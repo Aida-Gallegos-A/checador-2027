@@ -16,6 +16,7 @@ import { crearUsuario } from '../src/lib/sesiones.js';
 import { crc32 } from '../src/lib/zip.js';
 import { eliminarEmpresa, respaldarEmpresa, restaurarEmpresa, tareasDiarias } from '../src/respaldos.js';
 import { revisarCopia } from '../src/lib/copia.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 let db, server, base, dir, PLAT, A, B;
 const J = { 'content-type': 'application/json' };
@@ -25,7 +26,7 @@ const foto = (t) => 'data:image/jpeg;base64,' + Buffer.from(t).toString('base64'
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
 const api = async (m, p, h, b) => {
-  const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined });
+  const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(completarAlta(m, p, b)) : undefined });
   const t = r.headers.get('content-type') ?? '';
   return { status: r.status, body: t.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 };

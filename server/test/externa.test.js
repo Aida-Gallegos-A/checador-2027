@@ -13,6 +13,7 @@ import { verificarCadena } from '../src/lib/cadena.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
 import { abrir, abrirLlave, cerrar, crearLlaves } from '../src/lib/sobre.js';
 import { restaurarEmpresa, tareasDiarias } from '../src/respaldos.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 const J = { 'content-type': 'application/json' };
 const CLAVE = 'clave-larga-1';
@@ -20,7 +21,7 @@ const FRASE = 'cuatro palabras al azár';
 const HERR = fileURLToPath(new URL('../../herramientas/', import.meta.url));
 let db, server, base, dir, PLAT, K, id, carpeta, conexion;
 const api = async (m, p, h, b) => {
-  const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined });
+  const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(completarAlta(m, p, b)) : undefined });
   const t = r.headers.get('content-type') ?? '';
   return { status: r.status, body: t.includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()) };
 };

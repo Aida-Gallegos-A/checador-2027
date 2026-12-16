@@ -8,6 +8,7 @@ import { enlace } from '../lib/whatsapp.js';
 import { avisar } from '../lib/avisos.js';
 import { enviarResumenes } from '../firmasSemanales.js';
 import { leerFiscales } from '../lib/fiscal.js';
+import { ERROR_REGISTRO_PATRONAL, errorCurp, normalizarCurp, normalizarRegistroPatronal } from '../lib/identidad.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
@@ -225,8 +226,12 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, curp, puesto, centro_id, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
+  const curpRepetida = (e) => esDuplicado(e) && /empleados_curp/.test(`${e.constraint ?? ''} ${e.message}`);
+  /** El centro de trabajo debe ser de la misma empresa. */
+  const centroAjeno = async (q, empresaId, centroId) => centroId != null
+    && !(await q.query(`SELECT 1 FROM centros WHERE id = $1 AND empresa_id = $2`, [centroId, empresaId])).rows.length;
 
   r.get('/empleados', async (req, res) => {
     const { rows } = await db.query(
@@ -248,19 +253,21 @@ export function rutasRh(db) {
     if (error) return res.status(400).json({ error });
     const lleno = sinCupo(req, await cupoEmpleados(db, req.empresa));
     if (lleno) return res.status(403).json({ error: lleno });
+    if (await centroAjeno(db, req.empresa.id, centroDe(b))) return res.status(400).json({ error: 'Centro de trabajo no encontrado' });
     const pin = b.pin ? String(b.pin) : await pinLibre(db, req.empresa.id);
     try {
       const emp = await db.transaction(async (tx) => {
         const { rows: [e] } = await tx.query(
-          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso, fecha_ingreso)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${COLUMNAS_EMP}`,
+          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso, fecha_ingreso, curp, centro_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${COLUMNAS_EMP}`,
           [req.empresa.id, String(b.numero).trim(), b.nombre.trim(), limpio(b.puesto), normalizarTelefono(b.telefono),
             b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), normalizarHora(b.hora_entrada) ?? null,
-            b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : null, limpio(b.fecha_ingreso)],
+            b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : null, limpio(b.fecha_ingreso),
+            normalizarCurp(b.curp), centroDe(b)],
         );
         await agregarEvento(tx, {
           empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
-          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, fecha_ingreso: e.fecha_ingreso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
+          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, curp: e.curp, puesto: e.puesto, centro_id: e.centro_id, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, fecha_ingreso: e.fecha_ingreso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
         });
         return e;
       });
@@ -270,6 +277,7 @@ export function rutasRh(db) {
         : null;
       res.status(201).json({ ...emp, pin, convenio: convenio && conDemo({ convenio_id: convenio.convenio_id }, convenio.codigo) });
     } catch (e) {
+      if (curpRepetida(e)) return res.status(409).json({ error: 'Ya hay otro empleado con esa CURP en tu empresa' });
       if (esDuplicado(e)) return res.status(409).json({ error: 'Ya existe un empleado con ese número de empleado o ese PIN' });
       throw e;
     }
@@ -280,12 +288,16 @@ export function rutasRh(db) {
     const b = req.body ?? {};
     const error = validarEmpleado(b, { alta: false });
     if (error) return res.status(400).json({ error });
-    const resultado = await db.transaction(async (tx) => {
+    const actualizar = () => db.transaction(async (tx) => {
       const { rows: [antes] } = await tx.query(
         `SELECT ${COLUMNAS_EMP} FROM empleados WHERE id = $1 AND empresa_id = $2 FOR UPDATE`,
         [Number(req.params.id), req.empresa.id],
       );
       if (!antes) return null;
+      if (await centroAjeno(tx, req.empresa.id, centroDe(b))) return { status: 400, error: 'Centro de trabajo no encontrado' };
+      // Una vez capturados, la CURP y el puesto se corrigen pero no se dejan vacíos (los pide la STPS).
+      if (antes.curp && b.curp !== undefined && !normalizarCurp(b.curp)) return { status: 400, error: 'La CURP no puede quedar vacía: corrígela si está mal' };
+      if (antes.puesto && b.puesto !== undefined && !limpio(b.puesto)) return { status: 400, error: 'El puesto no puede quedar vacío' };
       if (b.activo === true && !antes.activo) {
         const lleno = sinCupo(req, await cupoEmpleados(tx, req.empresa));
         if (lleno) return { error: lleno };
@@ -293,6 +305,8 @@ export function rutasRh(db) {
       const nuevo = {
         nombre: b.nombre !== undefined ? b.nombre.trim() : antes.nombre,
         puesto: b.puesto !== undefined ? limpio(b.puesto) : antes.puesto,
+        curp: b.curp !== undefined ? normalizarCurp(b.curp) : antes.curp,
+        centro_id: b.centro_id !== undefined ? centroDe(b) : antes.centro_id,
         telefono: b.telefono !== undefined ? normalizarTelefono(b.telefono) : antes.telefono,
         modalidad: b.modalidad ?? antes.modalidad,
         tipo_jornada: b.tipo_jornada ?? antes.tipo_jornada,
@@ -308,10 +322,10 @@ export function rutasRh(db) {
       if (Object.keys(cambios).length === 0) return antes;
       const { rows: [despues] } = await tx.query(
         `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9, sin_evidencia = $10,
-                dias_descanso = $11, fecha_ingreso = $12
+                dias_descanso = $11, fecha_ingreso = $12, curp = $13, centro_id = $14
           WHERE id = $1 AND empresa_id = $2 RETURNING ${COLUMNAS_EMP}`,
         [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada, nuevo.sin_evidencia,
-          nuevo.dias_descanso, nuevo.fecha_ingreso],
+          nuevo.dias_descanso, nuevo.fecha_ingreso, nuevo.curp, nuevo.centro_id],
       );
       const asunto = cambios.activo ? (nuevo.activo ? 'reactivacion_empleado' : 'baja_empleado') : 'cambio_empleado';
       await agregarEvento(tx, {
@@ -320,8 +334,15 @@ export function rutasRh(db) {
       });
       return despues;
     });
+    let resultado;
+    try {
+      resultado = await actualizar();
+    } catch (e) {
+      if (curpRepetida(e)) return res.status(409).json({ error: 'Ya hay otro empleado con esa CURP en tu empresa' });
+      throw e;
+    }
     if (!resultado) return res.status(404).json({ error: 'Empleado no encontrado' });
-    if (resultado.error) return res.status(403).json({ error: resultado.error });
+    if (resultado.error) return res.status(resultado.status ?? 403).json({ error: resultado.error });
     res.json(resultado);
   });
 
@@ -337,12 +358,14 @@ export function rutasRh(db) {
     const registradoPor = limpio(req.body.registrado_por) ?? 'RH';
 
     const { rows: existentes } = await db.query(
-      `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, activo, pin_indice FROM empleados WHERE empresa_id = $1`,
+      `SELECT id, numero, nombre, curp, puesto, telefono, modalidad, tipo_jornada, hora_entrada, activo, pin_indice FROM empleados WHERE empresa_id = $1`,
       [req.empresa.id],
     );
     const porNumero = new Map(existentes.map((e) => [e.numero, e]));
     const pinesUsados = new Set(existentes.map((e) => e.pin_indice).filter(Boolean));
     const numerosVistos = new Map();
+    const curpDe = new Map(existentes.filter((e) => e.curp).map((e) => [e.curp, e.numero])); // CURP → número de empleado
+    const curpsVistas = new Map();
 
     const analisis = filas.map((f, i) => {
       const fila = Number(f?.fila) || i + 2;
@@ -356,13 +379,21 @@ export function rutasRh(db) {
       }
       const existente = d.numero ? porNumero.get(d.numero) : null;
       if (existente && !existente.activo) errores.push('Este número está dado de baja; reactívalo desde la lista de empleados');
+      if (!existente && !d.curp) errores.push('Falta la CURP (la pide la STPS)');
+      if (!existente && !d.puesto) errores.push('Falta el puesto o categoría (lo pide la STPS)');
+      if (d.curp) {
+        const otro = curpDe.get(d.curp);
+        if (otro && otro !== d.numero) errores.push(`Esa CURP ya la tiene el empleado ${otro}`);
+        else if (curpsVistas.has(d.curp)) errores.push(`CURP repetida en el archivo (también en la fila ${curpsVistas.get(d.curp)})`);
+        else curpsVistas.set(d.curp, fila);
+      }
 
       let accion = 'crear';
       let cambios = null;
       if (existente) {
         if (d.pin) avisos.push('Ya existe: el PIN del archivo se ignora (usa "Nuevo PIN")');
         cambios = {};
-        for (const k of ['nombre', 'puesto', 'telefono', 'modalidad', 'tipo_jornada', 'hora_entrada']) {
+        for (const k of ['nombre', 'curp', 'puesto', 'telefono', 'modalidad', 'tipo_jornada', 'hora_entrada']) {
           // Celda vacía en el archivo = no tocar el dato actual.
           if (d[k] !== null && d[k] !== existente[k]) cambios[k] = { antes: existente[k], despues: d[k] };
         }
@@ -388,7 +419,7 @@ export function rutasRh(db) {
     const excede = resumen.crear > 0 ? sinCupo(req, cupo, resumen.crear) : null;
     if (excede) resumen.limite = { ...cupo, mensaje: `Tu plan permite ${cupo.limite} empleados activos: tienes ${cupo.activos} y el archivo agrega ${resumen.crear}. Quita filas o escríbenos para ampliar tu plan.` };
     const publico = (a) => ({
-      fila: a.fila, numero: a.numero, nombre: a.nombre, puesto: a.puesto, telefono: a.telefono,
+      fila: a.fila, numero: a.numero, nombre: a.nombre, curp: a.curp, puesto: a.puesto, telefono: a.telefono,
       modalidad: a.modalidad, tipo_jornada: a.tipo_jornada, hora_entrada: a.hora_entrada, accion: a.accion, errores: a.errores, avisos: a.avisos, cambios: a.cambios,
     });
     if (!confirmar) return res.json({ resumen, filas: analisis.map(publico) });
@@ -400,20 +431,20 @@ export function rutasRh(db) {
         if (a.accion === 'crear') {
           const pin = a.pin ?? pinAleatorio(req.empresa.id, pinesUsados);
           const { rows: [e] } = await tx.query(
-            `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, numero, nombre, telefono, modalidad, tipo_jornada`,
-            [req.empresa.id, a.numero, a.nombre, a.puesto, a.telefono, a.modalidad, a.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), a.hora_entrada],
+            `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, curp)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, numero, nombre, telefono, modalidad, tipo_jornada`,
+            [req.empresa.id, a.numero, a.nombre, a.puesto, a.telefono, a.modalidad, a.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), a.hora_entrada, a.curp],
           );
           await agregarEvento(tx, {
             empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
-            datos: { asunto: 'alta_empleado', origen: 'importacion_excel', fila: a.fila, numero: e.numero, nombre: e.nombre, modalidad: a.modalidad, tipo_jornada: a.tipo_jornada ?? 'diurna', registrado_por: registradoPor },
+            datos: { asunto: 'alta_empleado', origen: 'importacion_excel', fila: a.fila, numero: e.numero, nombre: e.nombre, curp: a.curp, puesto: a.puesto, modalidad: a.modalidad, tipo_jornada: a.tipo_jornada ?? 'diurna', registrado_por: registradoPor },
           });
           nuevos.push({ fila: a.fila, numero: e.numero, nombre: e.nombre, pin, empleado: e });
         } else if (a.accion === 'actualizar') {
           const v = (k) => (a.cambios[k] ? a.cambios[k].despues : a.existente[k]);
           await tx.query(
-            `UPDATE empleados SET nombre = $2, puesto = $3, telefono = $4, modalidad = $5, tipo_jornada = $6, hora_entrada = $7 WHERE id = $1`,
-            [a.existente.id, v('nombre'), v('puesto'), v('telefono'), v('modalidad'), v('tipo_jornada'), v('hora_entrada')],
+            `UPDATE empleados SET nombre = $2, puesto = $3, telefono = $4, modalidad = $5, tipo_jornada = $6, hora_entrada = $7, curp = $8 WHERE id = $1`,
+            [a.existente.id, v('nombre'), v('puesto'), v('telefono'), v('modalidad'), v('tipo_jornada'), v('hora_entrada'), v('curp')],
           );
           await agregarEvento(tx, {
             empresa_id: req.empresa.id, empleado_id: a.existente.id, clase: 'nota',
@@ -439,11 +470,11 @@ export function rutasRh(db) {
   // ---------- Empresa ----------
   r.get('/empresa', async (req, res) => {
     const {
-      id, nombre, rfc, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
+      id, nombre, rfc, registro_patronal, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
       tolerancia_retardo_min, firma_en_tablet,
     } = req.empresa;
     res.json({
-      id, nombre, rfc, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
+      id, nombre, rfc, registro_patronal, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
       tolerancia_retardo_min, firma_en_tablet, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa),
     });
   });
@@ -526,7 +557,9 @@ export function rutasRh(db) {
   // Cada kiosco se identifica con un token que solo se guarda como hash: se muestra una vez, como enlace para abrir en la tablet.
   r.get('/centros', async (req, res) => {
     const { rows } = await db.query(
-      `SELECT id, nombre, token_kiosco_hash IS NOT NULL AS activo FROM centros WHERE empresa_id = $1 ORDER BY id`, [req.empresa.id],
+      `SELECT c.id, c.nombre, c.registro_patronal, c.token_kiosco_hash IS NOT NULL AS activo,
+              (SELECT count(*)::int FROM empleados e WHERE e.centro_id = c.id AND e.empresa_id = c.empresa_id AND e.activo) AS empleados
+         FROM centros c WHERE c.empresa_id = $1 ORDER BY c.id`, [req.empresa.id],
     );
     res.json(rows);
   });
@@ -534,15 +567,61 @@ export function rutasRh(db) {
   r.post('/centros', soloAdmin, async (req, res) => {
     const nombre = limpio(req.body?.nombre);
     if (!nombre) return res.status(400).json({ error: 'Escribe el nombre del lugar (por ejemplo: Entrada principal)' });
+    const registro = normalizarRegistroPatronal(req.body?.registro_patronal);
+    if (registro === undefined) return res.status(400).json({ error: ERROR_REGISTRO_PATRONAL });
     const token = nuevoTokenKiosco();
     const centro = await db.transaction(async (tx) => {
       const { rows: [c] } = await tx.query(
-        `INSERT INTO centros (empresa_id, nombre, token_kiosco_hash) VALUES ($1, $2, $3) RETURNING id, nombre`, [req.empresa.id, nombre, hashToken(token)],
+        `INSERT INTO centros (empresa_id, nombre, token_kiosco_hash, registro_patronal) VALUES ($1, $2, $3, $4) RETURNING id, nombre, registro_patronal`,
+        [req.empresa.id, nombre, hashToken(token), registro],
       );
-      await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'kiosco_alta', centro_id: c.id, nombre, registrado_por: req.usuario.nombre } });
+      await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'kiosco_alta', centro_id: c.id, nombre, registro_patronal: registro, registrado_por: req.usuario.nombre } });
       return c;
     });
     res.status(201).json({ ...centro, token });
+  });
+
+  // Nombre y registro patronal del centro de trabajo (si la empresa tiene varios). Queda en la bitácora con el valor anterior.
+  r.patch('/centros/:id', soloAdmin, async (req, res) => {
+    const b = req.body ?? {};
+    if (b.nombre !== undefined && !limpio(b.nombre)) return res.status(400).json({ error: 'El nombre no puede quedar vacío' });
+    const registro = b.registro_patronal !== undefined ? normalizarRegistroPatronal(b.registro_patronal) : null;
+    if (registro === undefined) return res.status(400).json({ error: ERROR_REGISTRO_PATRONAL });
+    const r2 = await db.transaction(async (tx) => {
+      const { rows: [antes] } = await tx.query(
+        `SELECT id, nombre, registro_patronal FROM centros WHERE id = $1 AND empresa_id = $2 FOR UPDATE`, [Number(req.params.id), req.empresa.id],
+      );
+      if (!antes) return null;
+      const nuevo = {
+        nombre: b.nombre !== undefined ? limpio(b.nombre) : antes.nombre,
+        registro_patronal: b.registro_patronal !== undefined ? registro : antes.registro_patronal,
+      };
+      const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== antes[k]).map(([k, v]) => [k, { antes: antes[k], despues: v }]));
+      if (!Object.keys(cambios).length) return antes;
+      const { rows: [c] } = await tx.query(
+        `UPDATE centros SET nombre = $3, registro_patronal = $4 WHERE id = $1 AND empresa_id = $2 RETURNING id, nombre, registro_patronal`,
+        [antes.id, req.empresa.id, nuevo.nombre, nuevo.registro_patronal],
+      );
+      await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'cambio_centro', centro_id: antes.id, cambios, registrado_por: req.usuario.nombre } });
+      return c;
+    });
+    if (!r2) return res.status(404).json({ error: 'Centro de trabajo no encontrado' });
+    res.json(r2);
+  });
+
+  // Datos que piden los lineamientos de la STPS y aún faltan: RFC o registro patronal de la empresa; CURP y puesto de cada
+  // trabajador activo. Es solo un aviso: nadie deja de registrar su jornada mientras se completan.
+  r.get('/datos-obligatorios', async (req, res) => {
+    const { rows } = await db.query(
+      `SELECT id, numero, nombre, curp, puesto FROM empleados WHERE empresa_id = $1 AND activo AND (curp IS NULL OR puesto IS NULL) ORDER BY nombre`,
+      [req.empresa.id],
+    );
+    const { rows: [{ activos }] } = await db.query(`SELECT count(*)::int AS activos FROM empleados WHERE empresa_id = $1 AND activo`, [req.empresa.id]);
+    res.json({
+      empresa: { falta_rfc_o_registro: !req.empresa.rfc && !req.empresa.registro_patronal },
+      activos,
+      empleados: rows.map((e) => ({ id: e.id, numero: e.numero, nombre: e.nombre, curp: e.curp, puesto: e.puesto, falta: [...(e.curp ? [] : ['curp']), ...(e.puesto ? [] : ['puesto'])] })),
+    });
   });
 
   // Nuevo enlace: el anterior deja de funcionar (por ejemplo, si se perdió la tablet). desactivar=true lo apaga sin dar otro.
@@ -572,6 +651,11 @@ export function rutasRh(db) {
     if (fiscal.error) return res.status(400).json({ error: fiscal.error });
     // Una vez capturado, el RFC no se puede borrar (hace falta para facturar); sí corregir.
     if (req.empresa.rfc && !fiscal.datos.rfc) return res.status(400).json({ error: 'El RFC no puede quedar vacío: hace falta para facturar' });
+    const registro = b.registro_patronal !== undefined ? normalizarRegistroPatronal(b.registro_patronal) : req.empresa.registro_patronal;
+    if (registro === undefined) return res.status(400).json({ error: ERROR_REGISTRO_PATRONAL });
+    if (req.empresa.registro_patronal && !registro && !fiscal.datos.rfc) {
+      return res.status(400).json({ error: 'La STPS pide el RFC o el registro patronal: captura uno antes de borrar el otro' });
+    }
     if (b.correo_privacidad && !/^\S+@\S+\.\S+$/.test(String(b.correo_privacidad).trim())) return res.status(400).json({ error: 'Correo inválido' });
     if (b.firma_en_tablet !== undefined && !['salida', 'entrada', 'ambos'].includes(b.firma_en_tablet)) return res.status(400).json({ error: 'Opción de firma en tablet inválida' });
     const tolerancia = b.tolerancia_retardo_min !== undefined ? Number(b.tolerancia_retardo_min) : req.empresa.tolerancia_retardo_min;
@@ -579,6 +663,7 @@ export function rutasRh(db) {
     const nuevo = {
       nombre: b.nombre !== undefined ? limpio(b.nombre) : req.empresa.nombre,
       ...fiscal.datos,
+      registro_patronal: registro,
       domicilio: b.domicilio !== undefined ? limpio(b.domicilio) : req.empresa.domicilio,
       correo_privacidad: b.correo_privacidad !== undefined ? limpio(b.correo_privacidad) : req.empresa.correo_privacidad,
       tolerancia_retardo_min: tolerancia,
@@ -588,9 +673,9 @@ export function rutasRh(db) {
     if (Object.keys(cambios).length) {
       await db.transaction(async (tx) => {
         await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6, firma_en_tablet = $7,
-                          regimen_fiscal = $8, codigo_postal = $9, regimen_capital = $10, correo_facturacion = $11 WHERE id = $1`,
+                          regimen_fiscal = $8, codigo_postal = $9, regimen_capital = $10, correo_facturacion = $11, registro_patronal = $12 WHERE id = $1`,
           [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min, nuevo.firma_en_tablet,
-            nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion]);
+            nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion, nuevo.registro_patronal]);
         await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'cambio_empresa', cambios, registrado_por: limpio(b.registrado_por) ?? 'RH' } });
       });
     }
@@ -1004,15 +1089,25 @@ const conDemo = (obj, codigo) => (process.env.MODO_DEMO === 'true' ? { ...obj, c
 const MODALIDADES = ['presencial', 'campo', 'home_office', 'hibrido'];
 const JORNADAS = ['diurna', 'nocturna', 'mixta'];
 const limpio = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+/** Centro de trabajo del cuerpo: número, o null si viene vacío (sin centro asignado). */
+const centroDe = (b) => (b.centro_id === undefined || b.centro_id === null || b.centro_id === '' ? null : Number(b.centro_id));
 
 function validarEmpleado(b, { alta }) {
   if (alta) {
     if (!limpio(String(b.numero ?? ''))) return 'El número de empleado es obligatorio';
     if (!limpio(b.nombre)) return 'El nombre es obligatorio';
     if (!b.modalidad) return 'La modalidad es obligatoria';
+    if (!normalizarCurp(b.curp)) return 'La CURP es obligatoria (la pide la STPS para el registro de jornada)';
+    if (!limpio(b.puesto)) return 'El puesto o categoría es obligatorio (lo pide la STPS para el registro de jornada)';
   } else if (b.nombre !== undefined && !limpio(b.nombre)) {
     return 'El nombre no puede quedar vacío';
   }
+  if (b.curp !== undefined && normalizarCurp(b.curp)) {
+    const e = errorCurp(normalizarCurp(b.curp));
+    if (e) return e;
+  }
+  const centro = centroDe(b);
+  if (centro !== null && !(Number.isInteger(centro) && centro > 0)) return 'Centro de trabajo inválido';
   if (b.modalidad !== undefined && !MODALIDADES.includes(b.modalidad)) return 'Modalidad inválida';
   if (b.tipo_jornada !== undefined && !JORNADAS.includes(b.tipo_jornada)) return 'Tipo de jornada inválido';
   if (b.pin && !/^\d{4}$/.test(String(b.pin))) return 'El PIN debe tener 4 dígitos';
@@ -1090,6 +1185,9 @@ export function normalizarFila(f, errores) {
     if (!tipo_jornada) errores.push(`Jornada "${texto(f.jornada)}" no reconocida (usa diurna, nocturna o mixta)`);
   }
 
+  let curp = normalizarCurp(f.curp);
+  if (curp && errorCurp(curp)) { errores.push(`CURP "${texto(f.curp)}" inválida. ${errorCurp(curp)}`); curp = null; }
+
   const telefono = normalizarTelefono(f.telefono);
   if (telefono === undefined) errores.push(`Teléfono "${texto(f.telefono)}" inválido (10 dígitos)`);
 
@@ -1100,7 +1198,7 @@ export function normalizarFila(f, errores) {
   const hora_entrada = normalizarHora(typeof f.hora_entrada === 'number' ? f.hora_entrada : texto(f.hora_entrada));
   if (hora_entrada === undefined) errores.push(`Hora de entrada "${texto(f.hora_entrada)}" inválida (por ejemplo 09:00)`);
 
-  return { numero, nombre, puesto: texto(f.puesto) || null, telefono: telefono ?? null, modalidad, tipo_jornada, pin, hora_entrada: hora_entrada ?? null };
+  return { numero, nombre, curp, puesto: texto(f.puesto) || null, telefono: telefono ?? null, modalidad, tipo_jornada, pin, hora_entrada: hora_entrada ?? null };
 }
 
 const TEXTO_BANDERA = {

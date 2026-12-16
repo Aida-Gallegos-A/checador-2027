@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { leerFiscales } from '../lib/fiscal.js';
+import { ERROR_REGISTRO_PATRONAL, normalizarRegistroPatronal } from '../lib/identidad.js';
 import { fechaLocal, sumarDias } from '../lib/jornada.js';
 import { limitador } from '../lib/limitador.js';
 import { crearLlaves, FRASE_MIN } from '../lib/sobre.js';
@@ -60,7 +61,7 @@ export function rutasPlataforma(db) {
 
   r.get('/empresas', async (_req, res) => {
     const { rows } = await db.query(
-      `SELECT e.id, e.nombre, e.rfc, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,
+      `SELECT e.id, e.nombre, e.rfc, e.registro_patronal, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,
               (SELECT max(r.creado_en) FROM respaldos r WHERE r.empresa_id = e.id AND r.integro) AS ultimo_respaldo,
               (SELECT count(*)::int FROM empleados x WHERE x.empresa_id = e.id AND x.activo) AS empleados_activos,
               (SELECT count(*)::int FROM usuarios u WHERE u.empresa_id = e.id AND u.activo) AS usuarios,
@@ -98,6 +99,8 @@ export function rutasPlataforma(db) {
     if (fiscal.error) return res.status(400).json({ error: fiscal.error });
     const f = fiscal.datos;
     const domicilio = limpio(b.domicilio);
+    const registroPatronal = normalizarRegistroPatronal(b.registro_patronal);
+    if (registroPatronal === undefined) return res.status(400).json({ error: ERROR_REGISTRO_PATRONAL });
 
     const { rows: [ya] } = await db.query(`SELECT 1 FROM usuarios WHERE correo = $1`, [adminCorreo]);
     if (ya) return res.status(409).json({ error: 'Ese correo ya tiene un usuario en la plataforma' });
@@ -109,9 +112,9 @@ export function rutasPlataforma(db) {
     try {
       const resultado = await db.transaction(async (tx) => {
         const { rows: [e] } = await tx.query(
-          `INSERT INTO empresas (nombre, rfc, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, plan, limite_empleados, prueba_hasta)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
-          [nombre, f.rfc, f.regimen_fiscal, f.codigo_postal, f.regimen_capital, f.correo_facturacion ?? adminCorreo, domicilio, plan, limite, pruebaHasta],
+          `INSERT INTO empresas (nombre, rfc, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, plan, limite_empleados, prueba_hasta, registro_patronal)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+          [nombre, f.rfc, f.regimen_fiscal, f.codigo_postal, f.regimen_capital, f.correo_facturacion ?? adminCorreo, domicilio, plan, limite, pruebaHasta, registroPatronal],
         );
         const { rows: [u] } = await tx.query(
           `INSERT INTO usuarios (empresa_id, nombre, correo, contrasena_hash, rol, debe_cambiar)
@@ -125,7 +128,7 @@ export function rutasPlataforma(db) {
         // Primer evento de su cadena: deja constancia de cuándo y con qué plan se abrió la cuenta.
         await agregarEvento(tx, {
           empresa_id: e.id, clase: 'nota',
-          datos: { asunto: 'empresa_alta', nombre, rfc: f.rfc, regimen_fiscal: f.regimen_fiscal, codigo_postal: f.codigo_postal, constancia_id_cif: limpio(b.csf_id_cif), plan, limite_empleados: limite, prueba_hasta: pruebaHasta, administrador: adminCorreo, registrado_por: req.usuario.correo },
+          datos: { asunto: 'empresa_alta', nombre, rfc: f.rfc, registro_patronal: registroPatronal, regimen_fiscal: f.regimen_fiscal, codigo_postal: f.codigo_postal, constancia_id_cif: limpio(b.csf_id_cif), plan, limite_empleados: limite, prueba_hasta: pruebaHasta, administrador: adminCorreo, registrado_por: req.usuario.correo },
         });
         return { empresa: e, admin: u, kiosco: c };
       });
@@ -180,18 +183,21 @@ export function rutasPlataforma(db) {
     if (b.nombre !== undefined && !limpio(b.nombre)) return res.status(400).json({ error: 'La razón social no puede quedar vacía' });
     const fiscal = leerFiscales(b, antes, { obligatorios: true });
     if (fiscal.error) return res.status(400).json({ error: fiscal.error });
+    const registroPatronal = b.registro_patronal !== undefined ? normalizarRegistroPatronal(b.registro_patronal) : antes.registro_patronal;
+    if (registroPatronal === undefined) return res.status(400).json({ error: ERROR_REGISTRO_PATRONAL });
     const nuevo = {
       nombre: b.nombre !== undefined ? limpio(b.nombre) : antes.nombre,
       domicilio: b.domicilio !== undefined ? limpio(b.domicilio) : antes.domicilio,
       ...fiscal.datos,
+      registro_patronal: registroPatronal,
     };
     const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== antes[k]).map(([k, v]) => [k, { antes: antes[k], despues: v }]));
     if (Object.keys(cambios).length === 0) return res.json(antes);
     const despues = await db.transaction(async (tx) => {
       const { rows: [e] } = await tx.query(
-        `UPDATE empresas SET nombre = $2, domicilio = $3, rfc = $4, regimen_fiscal = $5, codigo_postal = $6, regimen_capital = $7, correo_facturacion = $8
+        `UPDATE empresas SET nombre = $2, domicilio = $3, rfc = $4, regimen_fiscal = $5, codigo_postal = $6, regimen_capital = $7, correo_facturacion = $8, registro_patronal = $9
           WHERE id = $1 RETURNING *`,
-        [id, nuevo.nombre, nuevo.domicilio, nuevo.rfc, nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion],
+        [id, nuevo.nombre, nuevo.domicilio, nuevo.rfc, nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion, nuevo.registro_patronal],
       );
       await agregarEvento(tx, {
         empresa_id: id, clase: 'nota',

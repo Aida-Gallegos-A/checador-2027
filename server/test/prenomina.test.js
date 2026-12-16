@@ -10,6 +10,7 @@ import { agregarEvento } from '../src/lib/cadena.js';
 import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jornada.js';
 import { festivo } from '../src/lib/incidencias.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 let db, server, base, storage, id;
 const RH = { authorization: '', 'content-type': 'application/json' };
@@ -20,7 +21,7 @@ const dia = (n) => sumarDias(lunes, n); // 0 = lunes … 6 = domingo
 const hayFestivo = [0, 1, 2, 3, 4, 5, 6].map(dia).some(festivo);
 
 const api = async (metodo, ruta, body) => {
-  const r = await fetch(base + ruta, { method: metodo, headers: RH, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + ruta, { method: metodo, headers: RH, body: body ? JSON.stringify(completarAlta(metodo, ruta, body)) : undefined });
   return { status: r.status, body: await r.json() };
 };
 const en = (fecha, hhmm) => {

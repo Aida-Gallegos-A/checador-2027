@@ -9,13 +9,14 @@ import path from 'node:path';
 import { crearDb } from '../src/db.js';
 import { crearApp } from '../src/app.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 const J = { 'content-type': 'application/json' };
 const CLAVE = 'clave-larga-1';
 const TOKEN = 'EAAG' + 'x'.repeat(60);
 const SECRETO = 'a'.repeat(32);
 let db, server, meta, base, dir, PLAT, RH, recibidos = [], respuesta = { status: 200, body: { messages: [{ id: 'wamid.1' }] } };
-const api = async (m, p, h, b) => { const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const api = async (m, p, h, b) => { const r = await fetch(base + p, { method: m, headers: h, body: b ? JSON.stringify(completarAlta(m, p, b)) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
 const entrar = async (c) => ({ ...J, authorization: 'Bearer ' + (await api('POST', '/auth/entrar', J, { correo: c, contrasena: CLAVE })).body.token });
 
 before(async () => {

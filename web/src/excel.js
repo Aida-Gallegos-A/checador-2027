@@ -8,6 +8,7 @@ const normal = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').t
 const ENCABEZADOS = {
   numero: ['numero', 'no', 'num', 'numero de empleado', 'no de empleado', 'no empleado', 'num empleado', 'clave', 'clave empleado', 'id', 'nomina', 'numero nomina'],
   nombre: ['nombre', 'nombre completo', 'empleado', 'trabajador', 'colaborador'],
+  curp: ['curp', 'clave unica', 'clave unica de registro de poblacion'],
   puesto: ['puesto', 'cargo', 'area', 'posicion'],
   telefono: ['telefono', 'celular', 'whatsapp', 'tel', 'movil', 'telefono whatsapp', 'telefono celular'],
   modalidad: ['modalidad', 'tipo', 'esquema', 'modalidad de trabajo', 'tipo de trabajo'],
@@ -105,16 +106,17 @@ const titulo = (value) => ({ value, fontWeight: 'bold', backgroundColor: '#123D3
 const txt = (value) => ({ value: value ?? '', type: String, format: '@' });
 
 export async function descargarPlantilla() {
-  const encabezados = ['Número', 'Nombre', 'Puesto', 'Teléfono', 'Modalidad', 'Jornada', 'PIN', 'Hora de entrada'];
+  const encabezados = ['Número', 'Nombre', 'CURP', 'Puesto', 'Teléfono', 'Modalidad', 'Jornada', 'PIN', 'Hora de entrada'];
+  // CURP ficticias, solo para mostrar el formato.
   const ejemplos = [
-    ['005', 'Laura Méndez Ruiz', 'Guardia', '55 1234 5678', 'Campo', 'Diurna', '', ''],
-    ['006', 'Carlos Ortiz Peña', 'Almacenista', '5598765432', 'Presencial', 'Nocturna', '', '22:00'],
-    ['007', 'Sofía Herrera Gil', 'Analista', '+52 33 1111 2222', 'Home office', 'Diurna', '', '09:00'],
+    ['005', 'Laura Méndez Ruiz', 'MERL900101MDFNZR07', 'Guardia', '55 1234 5678', 'Campo', 'Diurna', '', ''],
+    ['006', 'Carlos Ortiz Peña', 'OIPC850315HJCRXR02', 'Almacenista', '5598765432', 'Presencial', 'Nocturna', '', '22:00'],
+    ['007', 'Sofía Herrera Gil', 'HEGS920720MNLRLF04', 'Analista', '+52 33 1111 2222', 'Home office', 'Diurna', '', '09:00'],
   ];
   const instrucciones = [
     [titulo('Cómo llenar la plantilla')],
     ['1. Una fila por trabajador, en la hoja "Empleados". Borra las filas de ejemplo.'],
-    ['2. Obligatorios: Número, Nombre y Modalidad.'],
+    ['2. Obligatorios: Número, Nombre, CURP, Puesto y Modalidad. La CURP y el puesto los piden los lineamientos de la STPS para el registro electrónico de jornada. Si el trabajador ya existe, puedes dejarlos vacíos y no se tocan.'],
     ['3. Modalidad: Presencial (oficina, planta, tienda), Campo (guardias, choferes, técnicos), Home office, o Híbrido (unos días en oficina y otros a distancia, sin días fijos).'],
     ['4. Jornada: Diurna (8 h), Nocturna (7 h) o Mixta (7.5 h). Si la dejas vacía se toma Diurna.'],
     ['5. Teléfono: celular a 10 dígitos. Opcional.'],
@@ -126,8 +128,8 @@ export async function descargarPlantilla() {
   await writeXlsxFile([
     {
       sheet: 'Empleados',
-      data: [encabezados.map(titulo), ...ejemplos.map((f) => f.map(txt)), ...Array.from({ length: 200 }, () => [txt(''), null, null, txt(''), null, null, txt(''), txt('')])],
-      columns: [{ width: 12 }, { width: 32 }, { width: 20 }, { width: 18 }, { width: 16 }, { width: 12 }, { width: 8 }, { width: 16 }],
+      data: [encabezados.map(titulo), ...ejemplos.map((f) => f.map(txt)), ...Array.from({ length: 200 }, () => [txt(''), null, txt(''), null, txt(''), null, null, txt(''), txt('')])],
+      columns: [{ width: 12 }, { width: 32 }, { width: 22 }, { width: 20 }, { width: 18 }, { width: 16 }, { width: 12 }, { width: 8 }, { width: 16 }],
       stickyRowsCount: 1,
     },
     { sheet: 'Instrucciones', data: instrucciones, columns: [{ width: 110 }] },

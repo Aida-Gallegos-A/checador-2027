@@ -10,6 +10,7 @@ import { agregarEvento, verificarCadena } from '../src/lib/cadena.js';
 import { fechaLocal, inicioDelDiaLocal, lunesDe, sumarDias } from '../src/lib/jornada.js';
 import { aniosCumplidos, diasGanados, diasPorAnio, fechasHabiles, festivo } from '../src/lib/incidencias.js';
 import { crearUsuario } from '../src/lib/sesiones.js';
+import { completarAlta } from './ayuda-identidad.js';
 
 let db, server, base, storage, id;
 const RH = { authorization: '', 'content-type': 'application/json' };
@@ -19,7 +20,7 @@ const lunes = sumarDias(lunesDe(hoy), -7); // semana pasada completa
 const dia = (n) => sumarDias(lunes, n); // 0 = lunes … 6 = domingo
 
 const api = async (metodo, ruta, headers, body) => {
-  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(base + ruta, { method: metodo, headers, body: body ? JSON.stringify(completarAlta(metodo, ruta, body)) : undefined });
   const tipo = r.headers.get('content-type') ?? '';
   return { status: r.status, body: tipo.includes('json') ? await r.json() : await r.text() };
 };
