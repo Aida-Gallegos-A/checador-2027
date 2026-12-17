@@ -62,7 +62,7 @@ const celda = (v) => {
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // que Excel no lo ejecute como fórmula
   return `"${s.replaceAll('"', '""')}"`;
 };
-const csv = (filas) => '﻿' + filas.map((f) => f.map(celda).join(',')).join('\r\n');
+export const csv = (filas) => '﻿' + filas.map((f) => f.map(celda).join(',')).join('\r\n');
 
 /** ZIP con todo lo de la empresa: datos, registros en CSV (Excel) y fotos. Sin contraseñas ni claves de acceso. */
 export async function exportarEmpresa(db, empresaId, crearSalida) {

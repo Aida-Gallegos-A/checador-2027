@@ -166,9 +166,30 @@ export const rh = {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
     return { nombre, huella: r.headers.get('x-expediente-sha256') };
   },
+  /** Exportación del registro (json, csv, incidencias, cambios, pdf). Se descarga como archivo. */
+  async exportar(formato, filtros) {
+    const r = await fetch(`/api/rh/exportar?${new URLSearchParams({ formato, ...filtros })}`, { headers: rhHeaders() });
+    return bajarArchivo(r, `registro.${formato === 'pdf' || formato === 'json' ? formato : 'csv'}`);
+  },
+  /** Documento para la autoridad: ZIP con manifiesto SHA-256; devuelve la huella y el evento de la bitácora. */
+  async documentoAutoridad(datos) {
+    const r = await fetch('/api/rh/exportar/autoridad', { method: 'POST', headers: { ...rhHeaders(), 'content-type': 'application/json' }, body: JSON.stringify(datos) });
+    const nombre = await bajarArchivo(r, 'documento-autoridad.zip');
+    return { nombre, huella: r.headers.get('x-manifiesto-sha256'), evento: r.headers.get('x-evento-bitacora') };
+  },
   nomina: (semana) => pedir('GET', `/rh/nomina.csv?semana=${semana}`, { headers: rhHeaders() }),
   prenomina: (desde, hasta) => pedir('GET', `/rh/prenomina?desde=${desde}&hasta=${hasta}`, { headers: rhHeaders() }),
 };
+
+/** Guarda la respuesta como archivo con el nombre que manda el servidor. */
+async function bajarArchivo(r, predeterminado) {
+  if (!r.ok) throw new ErrorApi(r.status, (await r.json().catch(() => null))?.error ?? `Error ${r.status}`);
+  const nombre = /filename="?([^";]+)"?/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? predeterminado;
+  const url = URL.createObjectURL(await r.blob());
+  Object.assign(document.createElement('a'), { href: url, download: nombre }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return nombre;
+}
 
 const yoHeaders = () => ({ 'x-dispositivo-token': tokens.dispositivo() });
 export const yo = {

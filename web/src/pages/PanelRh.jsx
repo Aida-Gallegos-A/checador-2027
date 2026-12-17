@@ -10,6 +10,7 @@ import Campo from './Campo.jsx';
 import Hoy from './Hoy.jsx';
 import Prenomina from './Prenomina.jsx';
 import Incidencia from '../components/Incidencia.jsx';
+import Exportar from '../components/Exportar.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { AUSENCIAS, CATEGORIAS_CORRECCION, detalleAusencia, ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
@@ -164,7 +165,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
         {seccion === 'empresa' && <Empresa onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'campo' && <Campo onAviso={setAviso} />}
         {seccion === 'datos' && <Datos usuario={usuario} onAviso={setAviso} />}
-        {seccion === 'expediente' && <Expediente />}
+        {seccion === 'expediente' && <><Expediente /><Exportar /></>}
         {seccion === 'equipo' && <Equipo usuario={usuario} onAviso={setAviso} />}
       </main>
     </div>
@@ -669,6 +670,7 @@ function Integridad({ semana }) {
   return (
     <>
     <Expediente />
+    <Exportar />
     <div className="lista-tarjetas">
       <section className="tarjeta">
         <h2>Integridad de la bitácora</h2>

@@ -18,6 +18,8 @@ import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normali
 import { enviarConvenio, estadoConvenios, recordarConvenio } from '../convenios.js';
 import { VERSION_DOCUMENTOS, VERSIONES_CAMPO_VIGENTES } from '../documentos/convenio.js';
 import { generarExpediente } from '../expediente.js';
+import { csvCambios, csvIncidencias, csvJornadas, datosExportacion, documentoAutoridad, leerFiltros, pdfRegistro } from '../exportacion.js';
+import { limitador } from '../lib/limitador.js';
 import { alertasEnlaces, crearEnlace, restablecerNip } from '../lib/enlaces.js';
 import { convenioDe, resumenDe } from '../lib/firmar.js';
 import { rutasCampo } from './campo.js';
@@ -47,7 +49,8 @@ export function rutasRh(db) {
     next();
   });
   // Panel limitado (pago vencido o cierre): solo consultar, sacar el expediente y descargar sus datos.
-  const PERMITIDO_LIMITADO = new Set(['GET /empresa', 'GET /empleados', 'GET /expediente.pdf', 'GET /cadena/verificar', 'GET /respaldos', 'POST /respaldos', 'GET /exportacion']);
+  const PERMITIDO_LIMITADO = new Set(['GET /empresa', 'GET /empleados', 'GET /expediente.pdf', 'GET /cadena/verificar', 'GET /respaldos', 'POST /respaldos', 'GET /exportacion',
+    'GET /centros', 'GET /exportar', 'POST /exportar/autoridad']);
   r.use((req, res, next) => {
     if (req.cuenta.panel === 'completo' || PERMITIDO_LIMITADO.has(`${req.method} ${req.path}`)) return next();
     res.status(403).json({ error: req.cuenta.estado === 'cierre' ? 'La cuenta está en cierre: solo puedes descargar tus datos.' : 'Tu panel está limitado por falta de pago. Tu personal puede seguir registrando; escríbenos para reactivarlo.', limitado: true });
@@ -833,6 +836,51 @@ export function rutasRh(db) {
   });
 
   // ---------- Expediente para inspección ----------
+  // ---------- Exportación del registro (lineamientos de la STPS) ----------
+  // JSON, CSV (jornadas, incidencias, historial de cambios) y PDF, por centro, trabajador y periodo. Solo de esta empresa.
+  const cupoExportar = limitador(30, 60 * 60 * 1000);
+  const FORMATOS = {
+    json: { tipo: 'application/json', ext: 'json', armar: (d) => JSON.stringify(d, null, 1) },
+    csv: { tipo: 'text/csv; charset=utf-8', ext: 'csv', nombre: 'jornadas', armar: csvJornadas },
+    incidencias: { tipo: 'text/csv; charset=utf-8', ext: 'csv', nombre: 'incidencias', armar: csvIncidencias },
+    cambios: { tipo: 'text/csv; charset=utf-8', ext: 'csv', nombre: 'historial_cambios', armar: csvCambios },
+    pdf: { tipo: 'application/pdf', ext: 'pdf', armar: pdfRegistro },
+  };
+  r.get('/exportar', async (req, res) => {
+    const f = FORMATOS[req.query.formato];
+    if (!f) return res.status(400).json({ error: 'Formato: json, csv, incidencias, cambios o pdf' });
+    const x = await leerFiltros(db, req.empresa, req.query);
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    if (!cupoExportar(`x${req.empresa.id}`)) return res.status(429).json({ error: 'Ya descargaste muchas veces en la última hora. Espera un poco.' });
+    const d = await datosExportacion(db, req.empresa, x.filtros);
+    const cuerpo = await f.armar(d);
+    await db.transaction((tx) => agregarEvento(tx, {
+      empresa_id: req.empresa.id, clase: 'nota',
+      datos: { asunto: 'exportacion_registro', formato: req.query.formato, filtros: d.filtros, registrado_por: req.usuario.nombre },
+    }));
+    res.type(f.tipo).set('Cache-Control', 'private, no-store')
+      .attachment(`codiwork-${f.nombre ?? 'registro_jornada'}-${x.filtros.desde}-a-${x.filtros.hasta}.${f.ext}`).send(cuerpo);
+  });
+
+  // Documento para la autoridad: ZIP con todo lo anterior y manifiesto SHA-256; la entrega queda en la bitácora.
+  r.post('/exportar/autoridad', async (req, res) => {
+    const x = await leerFiltros(db, req.empresa, req.body ?? {});
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    if (!cupoExportar(`x${req.empresa.id}`)) return res.status(429).json({ error: 'Ya descargaste muchas veces en la última hora. Espera un poco.' });
+    const motivo = limpio(req.body?.motivo)?.slice(0, 300) ?? null;
+    try {
+      await documentoAutoridad(db, req.empresa, x.filtros, { generadoPor: req.usuario.nombre, motivo }, async ({ huella, evento }) => {
+        res.type('application/zip').set({ 'Cache-Control': 'private, no-store', 'X-Manifiesto-Sha256': huella, 'X-Evento-Bitacora': String(evento) })
+          .attachment(`codiwork-documento-autoridad-${x.filtros.desde}-a-${x.filtros.hasta}.zip`);
+        return res;
+      });
+    } catch (e) {
+      if (!res.headersSent) return res.status(500).json({ error: 'No se pudo generar el documento' });
+      console.error('Documento para la autoridad:', e.message);
+      res.destroy();
+    }
+  });
+
   r.get('/expediente.pdf', async (req, res) => {
     const empleadoId = Number(req.query.empleado_id);
     const desde = String(req.query.desde ?? '');

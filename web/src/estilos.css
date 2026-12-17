@@ -520,3 +520,10 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .kiosco-registros .mi-registros .enlace, .kiosco-registros .mi-registros .boton-secundario { min-height: 44px; }
 .kiosco-registros .mi-registros .boton-secundario { color: #15805C; border-color: #15805C; }
 .kiosco-registros .aviso button { min-width: 44px; min-height: 44px; }
+
+/* Exportar el registro: un botón por formato, con su explicación. */
+.exportar { margin-top: 1rem; }
+.exportar-formatos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.6rem; }
+.exportar-formatos .boton-secundario { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; min-height: 64px; text-align: left; border-radius: 12px; }
+.exportar-formatos small { font-weight: 400; opacity: 0.8; }
+.exportar .autoridad { margin-top: 1.25rem; border-top: 1px solid var(--borde); padding-top: 1rem; }

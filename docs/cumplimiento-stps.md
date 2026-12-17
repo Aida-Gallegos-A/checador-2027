@@ -6,7 +6,7 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 4 (aclaraciones y «Mis registros»).
+Última actualización: fase 5 (exportación y documento para la autoridad).
 
 ## Calendario, tamaño y exentos
 
@@ -21,16 +21,16 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 
 | Requisito | Estado | Dónde | Pendiente |
 |---|---|---|---|
-| Razón social | Cumple | `empresas.nombre`; cambios en la bitácora (`cambio_empresa`); expediente PDF | Exportaciones (fase 5) |
-| RFC o registro patronal | Cumple | `empresas.rfc` es obligatorio al dar de alta la empresa. Hay `empresas.registro_patronal` y `centros.registro_patronal`. No se puede borrar el último de los dos que quede | Exportaciones (fase 5) |
+| Razón social | Cumple | `empresas.nombre`; cambios en la bitácora (`cambio_empresa`); expediente PDF y exportaciones | — |
+| RFC o registro patronal | Cumple | `empresas.rfc` es obligatorio al dar de alta la empresa. Hay `empresas.registro_patronal` y `centros.registro_patronal`. No se puede borrar el último de los dos que quede. Va en las exportaciones | — |
 | Registro patronal por centro de trabajo | Cumple | `centros.registro_patronal`, editable en «Usuarios y kioscos»; cambios en la bitácora (`cambio_centro`); el expediente usa primero el del centro | — |
 | Nombre del trabajador | Cumple | `empleados.nombre` | — |
-| CURP | Cumple | `empleados.curp`. Se valida formato, fecha, entidad y dígito verificador ([identidad.js](../server/src/lib/identidad.js)). No se repite dentro de la misma empresa. Es obligatoria en altas nuevas y en la importación | Exportaciones (fase 5) |
-| Puesto o categoría | Cumple | `empleados.puesto`, obligatorio en altas nuevas | Exportaciones (fase 5) |
+| CURP | Cumple | `empleados.curp`. Se valida formato, fecha, entidad y dígito verificador ([identidad.js](../server/src/lib/identidad.js)). No se repite dentro de la misma empresa. Es obligatoria en altas nuevas y en la importación. Va en las exportaciones | — |
+| Puesto o categoría | Cumple | `empleados.puesto`, obligatorio en altas nuevas. Va en las exportaciones | — |
 | Faltantes de trabajadores existentes | Cumple | Aviso «Datos que pide la STPS» en Resumen y Empleados (`GET /api/rh/datos-obligatorios`), donde se completan en el momento. No frena el registro de jornada | — |
 | Historial de cambios de esos datos | Cumple | Notas `alta_empleado` y `cambio_empleado` con valor anterior, valor nuevo, quién lo hizo y cuándo | — |
 | Fecha, inicio, término, descansos, horas ordinarias y extra | Cumple | Bitácora y [jornada.js](../server/src/lib/jornada.js) | — |
-| Incidencias en el detalle de la jornada | Cumple | Resumen semanal que firma el trabajador (versión 3), expediente PDF, prenómina y `nomina.csv` | Exportaciones (fase 5) |
+| Incidencias en el detalle de la jornada | Cumple | Resumen semanal que firma el trabajador (versión 3), expediente PDF, prenómina, `nomina.csv` y exportaciones | — |
 
 ## Incidencias
 
@@ -51,8 +51,8 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 |---|---|---|
 | Hora automática ligada a la identificación | Cumple | — |
 | Nada se borra; historial; integridad y no repudio | Cumple | — |
-| Exportación en JSON y CSV | Parcial | Fase 5 |
-| Exportación en PDF | Parcial: hay expediente por trabajador | Fase 5 |
+| Exportación en JSON y CSV | Cumple | JSON con `schema_version` y tres CSV en UTF-8 con BOM (jornadas, incidencias, historial de cambios), por centro, trabajador y periodo. Formato en [exportacion.md](exportacion.md) | — |
+| Exportación en PDF | Cumple | Registro de jornada en PDF con los mismos filtros, además del expediente por trabajador | — |
 | Registro alterno sin internet | Parcial: solo modalidad campo | Fase 6 |
 | Datos personales y biométricos | Parcial | Opinión legal sobre la foto (fase 9) |
 
@@ -60,13 +60,13 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 
 | Requisito | Estado | Pendiente |
 |---|---|---|
-| Consultar sus registros | Cumple | «Mis registros» en Mi checador y en la tablet (con PIN y NIP de firma; se cierra tras 1 minuto sin uso). Muestra registros, incidencias y aclaraciones del plazo. La consulta en la tablet queda en la bitácora (`registros_consultados`) | Exportación propia del trabajador (fase 5) |
+| Consultar sus registros | Cumple | «Mis registros» en Mi checador y en la tablet (con PIN y NIP de firma; se cierra tras 1 minuto sin uso). Muestra registros, incidencias y aclaraciones del plazo. La consulta en la tablet queda en la bitácora (`registros_consultados`) | — |
 | Pedir aclaración dentro de 15 días | Cumple | Plazo `empresas.dias_aclaracion`: 15 por omisión, la empresa lo puede ampliar hasta 60 y nunca bajar de 15 (cambio en la bitácora). Mi checador y «Mis registros» de la tablet lo aplican. RH ve cuántos días hábiles lleva cada aclaración pendiente y una alerta a los 5. 5 NIP incorrectos en la tablet bloquean «Mis registros» 15 minutos (queda en la bitácora) | — |
 | Capacitación | No cumple | Fase 7 |
 | Contratos ajustados | No cumple | Fase 7 |
 | Esquema híbrido | Cumple | — |
 | Conservar hasta un año después de la baja | No cumple: el cierre permite eliminar a los 30 días | Fase 8 (decisión: un año desde el cierre) |
-| Entrega a la autoridad | Parcial | Fase 5 |
+| Entrega a la autoridad | Cumple | «Documento para la autoridad»: ZIP con PDF, JSON y CSV más un manifiesto SHA-256; la entrega queda en la bitácora (`documento_autoridad`) con la huella del manifiesto. Funciona también con el panel limitado | — |
 
 ## Decisiones tomadas
 
@@ -78,4 +78,5 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 - **Incapacidades viejas con motivo libre.** No se pueden editar (la bitácora no se toca), así que el motivo se oculta en todo lo que se muestra o se imprime.
 - **Aclaraciones atrasadas.** Cuentan las solicitudes de corrección pendientes; los días hábiles son de lunes a viernes sin festivos de la LFT. Las objeciones a la semana firmada se siguen viendo en «Firmas semanales».
 - **Revisión rápida en la tablet.** La de los 15 minutos después de checar se conserva; «Mis registros» es el camino para todo el plazo.
+- **Historial de cambios en la exportación.** Trae las correcciones y cancelaciones de lo que cae en el periodo (aunque se decidieran después) y los cambios de datos hechos desde el inicio del periodo hasta que se genera.
 - **Eventos nuevos.** Entran a la bitácora como `nota` con su asunto. No se toca la restricción de tipos de evento y las migraciones son solo aditivas.
