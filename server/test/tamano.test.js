@@ -175,9 +175,11 @@ test('exentos: motivo obligatorio, registro voluntario marcado en la checada y e
 
   const csv = (await api('GET', `/rh/nomina.csv?semana=${lunes}`, RH)).body;
   const [encabezado, ...filas] = csv.replace(/^﻿/, '').split('\r\n');
-  assert.match(encabezado, /"registro"$/);
-  assert.match(filas.find((f) => f.includes('Gerente Voluntaria')), /"voluntario"$/);
-  assert.ok(filas.filter((f) => f.includes('Relleno')).every((f) => f.endsWith('"obligatorio"')));
+  const col = encabezado.split(',').indexOf('"registro"');
+  assert.ok(col > 0);
+  const registro = (f) => f.split(',')[col];
+  assert.equal(registro(filas.find((f) => f.includes('Gerente Voluntaria'))), '"voluntario"');
+  assert.ok(filas.filter((f) => f.includes('Relleno')).every((f) => registro(f) === '"obligatorio"'));
 
   // La empresa decide que ya no registre: la tablet lo avisa y no guarda nada.
   const cambio = await api('PATCH', `/rh/empleados/${gerente.body.id}`, RH, { registro_voluntario: false });

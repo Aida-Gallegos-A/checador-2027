@@ -127,7 +127,7 @@ test('firmar en la app: ver con el celular, firmar con el NIP (canal app), bloqu
   const ok = await api('POST', '/yo/firmas/semana/confirmar', D, { resumen_id: resumenId, acepto: true, nip: '583920' });
   assert.equal(ok.status, 201);
   const { rows: [ev] } = await db.query(`SELECT datos FROM bitacora WHERE id = $1`, [ok.body.evento]);
-  assert.deepEqual([ev.datos.canal, ev.datos.metodo, ev.datos.version_resumen], ['app', 'nip', 2]);
+  assert.deepEqual([ev.datos.canal, ev.datos.metodo, ev.datos.version_resumen], ['app', 'nip', 3]);
   assert.ok(ev.datos.dispositivo_id && ev.datos.hash_resumen);
   assert.deepEqual((await api('GET', '/yo/firmas', D)).body.pendientes, []);
 

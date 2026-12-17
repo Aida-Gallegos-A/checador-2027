@@ -109,7 +109,8 @@ export async function sembrarDemo(db) {
     }
 
     // Ana: lunes a viernes, 9 a 18 con comida. El miércoles de esta semana olvidó checar salida.
-    if (dow >= 1 && dow <= 5) {
+    // El viernes pasado estuvo en comisión (fuera de la oficina): no checó.
+    if (dow >= 1 && dow <= 5 && !(dow === 5 && semanaPasada)) {
       await checar('5678', fecha, 'entrada', '08:55');
       await checar('5678', fecha, 'salida_comida', '14:00');
       await checar('5678', fecha, 'regreso_comida', '15:00');
@@ -172,6 +173,13 @@ export async function sembrarDemo(db) {
   await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: E, empleado_id: emp['1234'], clase: 'correccion_solicitada', hora: en(martesPasado, '08:00'),
     datos: { tipo: 'entrada', reemplaza: ids[`1234:${martesPasado}:entrada`], motivo: 'El PIN no entró a la primera', solicitado_por: 'Juan Pérez (desde el kiosco Oficina central)', origen: 'kiosco' },
+  }));
+
+  // Comisión de Ana el viernes pasado (catálogo de incidencias de la STPS): sale en su resumen semanal.
+  const viernesPasado = sumarDias(lunesPasado, 4);
+  await db.transaction((tx) => agregarEvento(tx, {
+    empresa_id: E, empleado_id: emp['5678'], clase: 'nota',
+    datos: { asunto: 'incidencia', tipo: 'comision', desde: viernesPasado, hasta: viernesPasado, dias_habiles: 1, motivo: 'Entrega de documentos en el SAT', registrado_por: 'RH Demo' },
   }));
 
   // Firmas de la semana pasada: Juan firma, María objeta, Ana y Pedro pendientes.

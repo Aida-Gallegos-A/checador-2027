@@ -98,7 +98,7 @@ test('enlace: solo la empresa antes del NIP, firma con NIP, una vez, y queda con
   const f = await api('POST', `/enlace/${t}/confirmar`, J, { nip: '204857', acepto: true });
   assert.equal(f.status, 201);
   const { rows: [ev] } = await db.query(`SELECT datos FROM bitacora WHERE id = $1`, [f.body.evento]);
-  assert.deepEqual([ev.datos.canal, ev.datos.metodo, ev.datos.enlace_id, ev.datos.version_resumen], ['enlace', 'nip', en.body.enlace_id, 2]);
+  assert.deepEqual([ev.datos.canal, ev.datos.metodo, ev.datos.enlace_id, ev.datos.version_resumen], ['enlace', 'nip', en.body.enlace_id, 3]);
   assert.ok(ev.datos.hash_resumen);
   assert.equal((await api('POST', `/enlace/${t}/confirmar`, J, { nip: '204857', acepto: true })).status, 410, 'ya respondido: el enlace se cierra');
 

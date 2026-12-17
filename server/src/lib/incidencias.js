@@ -2,14 +2,57 @@
 // Solo cálculo puro: lo que se guarda vive en la bitácora (notas «incidencia», «incidencia_cancelada», «vacaciones_ajuste»).
 import { diaDeSemana, diasDescanso, sumarDias } from './jornada.js';
 
-/** Tipos que RH puede registrar. `pagado`: si ese día se paga; `falta`: si cuenta como falta para nómina. */
+/**
+ * Catálogo de incidencias que RH puede registrar (lineamientos de la STPS). `pagado`: si ese día se paga;
+ * `falta`: si cuenta como falta para nómina; `pideNota`: la descripción es obligatoria.
+ * El olvido de registro y la corrección de un registro no van aquí: son correcciones (CATEGORIAS_CORRECCION).
+ */
 export const TIPOS_INCIDENCIA = {
   falta_injustificada: { nombre: 'Falta injustificada', pagado: false, falta: true },
   falta_justificada: { nombre: 'Falta justificada (con goce)', pagado: true, falta: false },
+  permiso_con_goce: { nombre: 'Permiso con goce de sueldo', pagado: true, falta: false },
   permiso_sin_goce: { nombre: 'Permiso sin goce de sueldo', pagado: false, falta: false },
   vacaciones: { nombre: 'Vacaciones', pagado: true, falta: false },
   incapacidad: { nombre: 'Incapacidad (IMSS)', pagado: false, falta: false },
+  comision: { nombre: 'Comisión de trabajo', pagado: true, falta: false, pideNota: 'Describe la comisión: a dónde fue o qué fue a hacer' },
+  falla_tecnica: { nombre: 'Falla técnica del sistema de registro', pagado: true, falta: false, pideNota: 'Describe la falla: qué no funcionó y desde cuándo' },
 };
+
+/**
+ * Tipos de incapacidad. De una incapacidad solo se guardan fechas, tipo y folio: nunca diagnóstico ni padecimiento.
+ */
+export const TIPOS_INCAPACIDAD = {
+  enfermedad_general: 'Enfermedad general',
+  riesgo_trabajo: 'Riesgo de trabajo',
+  maternidad: 'Maternidad',
+};
+
+/** Folio del certificado de incapacidad: letras, números y guiones (4 a 20). null si viene vacío, undefined si no es válido. */
+export function normalizarFolio(x) {
+  if (x === undefined || x === null || String(x).trim() === '') return null;
+  const f = String(x).toUpperCase().replace(/\s+/g, '');
+  return /^[A-Z0-9-]{4,20}$/.test(f) ? f : undefined;
+}
+
+/** Categorías de una solicitud de corrección: el olvido y la corrección del catálogo, y la falla técnica. */
+export const CATEGORIAS_CORRECCION = {
+  olvido: 'Olvido de registro',
+  correccion: 'Corrección de un registro',
+  falla_tecnica: 'Falla técnica',
+};
+
+/** Motivo de la lista de la tablet y Mi checador que ya dice que fue una falla técnica. */
+const MOTIVO_FALLA = 'La tablet estaba lenta o sin conexión';
+
+/**
+ * Categoría de una corrección. Si no la indicaron (o es de antes de existir): falla técnica si el motivo elegido lo
+ * dice; si reemplaza un registro, corrección; si no, olvido (no había registro).
+ */
+export function categoriaCorreccion({ categoria, reemplaza, motivo } = {}) {
+  if (CATEGORIAS_CORRECCION[categoria]) return categoria;
+  if (typeof motivo === 'string' && motivo.startsWith(MOTIVO_FALLA)) return 'falla_tecnica';
+  return reemplaza ? 'correccion' : 'olvido';
+}
 
 // ---------- Días festivos obligatorios (LFT art. 74) ----------
 

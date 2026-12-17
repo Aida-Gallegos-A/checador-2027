@@ -2,7 +2,7 @@
 // Reúne, para un trabajador y un periodo: convenio firmado, resúmenes semanales y su firma,
 // cada registro con su evidencia (fotos verificadas contra su huella), correcciones con su historial
 // y los hashes de cada evento para que un tercero pueda verificar la cadena.
-import { TIPOS_INCIDENCIA } from './lib/incidencias.js';
+import { CATEGORIAS_CORRECCION, TIPOS_INCAPACIDAD, TIPOS_INCIDENCIA } from './lib/incidencias.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import { dirAlmacen } from './lib/rutas.js';
 import { agregarEvento, verificarCadena } from './lib/cadena.js';
 import { nombreLegal } from './lib/fiscal.js';
 import { inicioDelDiaLocal, LUGARES_REMOTOS, lugarDe, lunesDe, sumarDias, UMBRAL_NOM037 } from './lib/jornada.js';
-import { estadoFirmas, firmasConCambios, listarCorrecciones, semanasDeEmpleados } from './servicios.js';
+import { estadoFirmas, firmasConCambios, historialIncidencias, listarCorrecciones, semanasDeEmpleados } from './servicios.js';
 import { MOTIVOS_EXENCION } from './lib/tamano.js';
 
 const C = { marca: '#123D33', acento: '#15805C', texto: '#18211E', tenue: '#5D6964', borde: '#DFE5E1', fondo: '#F3F6F4', critico: '#B42318', alerta: '#B45309' };
@@ -27,6 +27,17 @@ const NIP_DONDE = { tablet: 'en la tablet con su PIN', app: 'en Mi checador', cl
 const RECORDATORIO = { recordatorio_comida: 'tomar su comida', recordatorio_salida: 'registrar su salida', recordatorio_entrada: 'registrar su entrada' };
 const CANAL_AVISO = { push: 'notificación de Mi checador', correo: 'correo', whatsapp_oficial: 'mensaje', whatsapp_manual: 'mensaje de RH', tablet: 'tablet' };
 const canal = (c) => ({ whatsapp: 'mensaje', sms: 'SMS' }[c] ?? c ?? '-');
+/**
+ * Detalle de una incidencia, con «: » al frente si hay algo. De una incapacidad solo tipo y folio: un motivo de las
+ * registradas antes del catálogo no se imprime (podría ser un diagnóstico).
+ */
+const detalleIncidencia = (d) => {
+  if (d.tipo === 'incapacidad') {
+    const partes = [TIPOS_INCAPACIDAD[d.tipo_incapacidad], d.folio ? `folio ${d.folio}` : d.tipo_incapacidad ? 'sin folio' : null].filter(Boolean);
+    return partes.length ? `: ${partes.join(', ')}` : '';
+  }
+  return d.motivo ? `: "${d.motivo}"` : '';
+};
 const MODALIDAD = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido (oficina y a distancia, sin días fijos)' };
 const TIPO = { entrada: 'Entrada', salida_comida: 'Salida a comer', regreso_comida: 'Regreso de comer', salida: 'Salida' };
 const BANDERA = {
@@ -114,6 +125,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     .filter((c) => c.empleado_id === emp.id
       && ((new Date(c.hora_propuesta) >= ini && new Date(c.hora_propuesta) < fin) || (new Date(c.solicitada_en) >= ini && new Date(c.solicitada_en) < fin)))
     .reverse();
+  const incidencias = await historialIncidencias(db, empresa.id, desde, hasta, emp.id);
 
   const dirFotos = path.join(dirAlmacen(), 'fotos');
   const fotos = checadas
@@ -247,7 +259,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     ...(muestraLugar ? [['Trabajo a distancia', `${pctRemoto}% del tiempo (${pctRemoto > UMBRAL_NOM037 ? 'le aplica la NOM-037' : 'no supera el umbral de la NOM-037'})`]] : []),
   ]);
   doc.moveDown(0.5);
-  nota('Contenido: 1. Convenio y aviso de privacidad · 2. Resumen semanal y firmas · 3. Registro diario con evidencia · 4. Correcciones · '
+  nota('Contenido: 1. Convenio y aviso de privacidad · 2. Resumen semanal y firmas · 3. Registro diario con evidencia · 4. Correcciones e incidencias · '
     + `5. Constancias de envío y firma${muestraLugar ? ' · 6. Trabajo a distancia (NOM-037)' : ''} · Anexo A. Textos firmados · Anexo B. Verificación de eventos.`);
 
   // ---------- 1. Convenio ----------
@@ -367,7 +379,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
   }
 
   // ---------- 4. Correcciones ----------
-  titulo(4, 'Correcciones');
+  titulo(4, 'Correcciones e incidencias');
   parrafo('Ningún registro se borra ni se edita. Una corrección se agrega encima con quién la pidió, quién la decidió, cuándo y por qué.');
   doc.moveDown(0.4);
   if (correcciones.length === 0) parrafo('No hubo correcciones en el periodo.', { color: C.tenue });
@@ -376,12 +388,34 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
       [{ t: 'Solicitud', w: 0.27 }, { t: 'Registro original', w: 0.2 }, { t: 'Corrección', w: 0.2 }, { t: 'Decisión', w: 0.33 }],
       correcciones.map((c) => ({
         celdas: [
-          `#${c.id} · ${fechaHora(c.solicitada_en)}\nPidió: ${c.solicitado_por}\nMotivo: "${c.motivo}"`,
+          `#${c.id} · ${CATEGORIAS_CORRECCION[c.categoria]}\n${fechaHora(c.solicitada_en)}\nPidió: ${c.solicitado_por}\nMotivo: "${c.motivo}"`,
           c.original ? `${TIPO[c.original.tipo]}\n${fecha(c.original.hora)} ${hora(c.original.hora)}\n(evento ${c.original.id})` : 'No existía (registro faltante)',
           `${TIPO[c.tipo]}\n${fecha(c.hora_propuesta)} ${hora(c.hora_propuesta)}`,
           c.decision ? `${c.estado === 'aprobada' ? 'APROBADA' : 'RECHAZADA'} por ${c.decision.por}\n${fechaHora(c.decision.en)}${c.decision.comentario ? `\n"${c.decision.comentario}"` : ''}\n(evento ${c.decision.evento})` : 'Pendiente de decisión',
         ],
         color: (i) => (i === 3 && c.estado === 'rechazada' ? C.critico : C.texto),
+      })),
+      { tam: 7.8 },
+    );
+  }
+
+  subtitulo('Incidencias del periodo');
+  parrafo('Faltas, permisos, vacaciones, incapacidades, comisiones y fallas técnicas. Una incidencia no se borra: si se cancela, queda con quién la canceló, cuándo y por qué. De una incapacidad solo se registran fechas, tipo y folio.');
+  doc.moveDown(0.4);
+  if (incidencias.length === 0) parrafo('No hubo incidencias en el periodo.', { color: C.tenue });
+  else {
+    tabla(
+      [{ t: 'Incidencia', w: 0.27 }, { t: 'Fechas', w: 0.2 }, { t: 'Detalle', w: 0.25 }, { t: 'Estado', w: 0.28 }],
+      incidencias.map((i) => ({
+        celdas: [
+          `${TIPOS_INCIDENCIA[i.tipo]?.nombre ?? i.tipo}\n(evento ${i.id})`,
+          i.desde === i.hasta ? fechaCorta(i.desde) : `${fechaCorta(i.desde)} al ${fechaCorta(i.hasta)}`,
+          detalleIncidencia(i).replace(/^: /, '') || '-',
+          i.cancelada
+            ? `CANCELADA por ${i.cancelada.por ?? 'RH'}\n${fechaHora(i.cancelada.en)}${i.cancelada.motivo ? `\n"${i.cancelada.motivo}"` : ''}\n(evento ${i.cancelada.evento})`
+            : `Vigente · registró ${i.registrado_por ?? 'RH'}\n${fechaHora(i.en)}`,
+        ],
+        color: (k) => (k === 3 && i.cancelada ? C.tenue : C.texto),
       })),
       { tam: 7.8 },
     );
@@ -401,7 +435,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     correccion_rechazada: (e) => (e.datos.justificada
       ? `Corrección #${e.datos.correccion_id}: ${e.datos.decidido_por} conservó la hora real y registró el permiso`
       : `Corrección #${e.datos.correccion_id} rechazada por ${e.datos.decidido_por}${e.datos.comentario ? `: "${e.datos.comentario}"` : ''}`),
-    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_mostrado: `Se le mostró en la tablet: ${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'} por firmar`, incidencia: `${TIPOS_INCIDENCIA[e.datos.tipo]?.nombre ?? e.datos.tipo} ${e.datos.desde === e.datos.hasta ? `el ${fechaCorta(e.datos.desde)}` : `del ${fechaCorta(e.datos.desde)} al ${fechaCorta(e.datos.hasta)} (${e.datos.dias_habiles} días hábiles)`}${e.datos.motivo ? `: "${e.datos.motivo}"` : ''} (registró ${e.datos.registrado_por})`, incidencia_cancelada: `${e.datos.registrado_por} canceló la incidencia del evento ${e.datos.incidencia_id}${e.datos.motivo ? `: "${e.datos.motivo}"` : ''}`, vacaciones_ajuste: `${e.datos.registrado_por} ajustó su saldo de vacaciones de ${e.datos.antes} a ${e.datos.despues} días${e.datos.motivo ? `: "${e.datos.motivo}"` : ''}`, retardo_justificado: `Retardo del ${fechaCorta(e.datos.fecha)} con permiso: "${e.datos.motivo}" (autorizó ${e.datos.autorizado_por}${e.datos.registrado_por && e.datos.registrado_por !== e.datos.autorizado_por ? `; registró ${e.datos.registrado_por}` : ''}). La hora real se conserva`, nip_creado: `Creó su NIP de firma (${NIP_DONDE[e.datos.canal] ?? 'con clave temporal de RH'})`, nip_cambiado: `Cambió su NIP de firma (${NIP_DONDE[e.datos.canal] ?? e.datos.canal})`, nip_bloqueado: `NIP de firma bloqueado ${e.datos.minutos} min en Mi checador por intentos incorrectos`, vinculacion_qr_creada: `${e.datos.registrado_por} le mostró un QR para vincular su celular`, dispositivo_vinculado: `Vinculó su celular #${e.datos.dispositivo_id}${e.datos.descripcion ? ` (${e.datos.descripcion})` : ''} ${e.datos.metodo === 'qr' ? 'con el QR de RH' : 'con código'} (IP ${e.datos.ip ?? '-'})`, dispositivo_desvinculado: `Celular #${e.datos.dispositivo_id} desvinculado ${{ rh: `por RH (${e.datos.registrado_por ?? '-'})`, nuevo_celular: 'al vincular otro celular', trabajador: 'por el trabajador' }[e.datos.por] ?? ''}`, notificaciones_activadas: `Activó las notificaciones en su celular #${e.datos.dispositivo_id}`, nip_restablecido: `RH (${e.datos.registrado_por}) restableció su NIP de firma`, enlace_creado: `Enlace de firma generado por ${e.datos.registrado_por} (vence ${fechaCorta(String(e.datos.expira).slice(0, 10))})`, enlace_compartido: `${e.datos.registrado_por} compartió el enlace de firma (${e.datos.medio === 'whatsapp' ? 'por mensaje desde su teléfono' : 'copiado'})`, enlace_bloqueado: `Enlace de firma bloqueado ${e.datos.minutos} min por NIP incorrectos`, enlace_cancelado: 'Enlace de firma cancelado por 10 NIP incorrectos', aviso_pospuesto: `Eligió firmar más tarde (${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'})`, aviso_enviado: `${RECORDATORIO[e.datos.evento] ? `${e.datos.registrado_por ?? 'RH'} le recordó ${RECORDATORIO[e.datos.evento]}` : `Aviso "${e.datos.evento}"`}: ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : e.datos.resultado === 'sin_canal' ? 'no tenía notificaciones activas' : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
+    nota: (e) => ({ alta_empleado: 'Alta en el sistema', cambio_empleado: 'Cambio de datos', baja_empleado: 'Baja', reactivacion_empleado: 'Reactivación', cambio_pin: 'Cambio de PIN', expediente_generado: `Expediente generado (${e.datos.desde} a ${e.datos.hasta}) por ${e.datos.generado_por}`, aviso_mostrado: `Se le mostró en la tablet: ${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'} por firmar`, incidencia: `${TIPOS_INCIDENCIA[e.datos.tipo]?.nombre ?? e.datos.tipo} ${e.datos.desde === e.datos.hasta ? `el ${fechaCorta(e.datos.desde)}` : `del ${fechaCorta(e.datos.desde)} al ${fechaCorta(e.datos.hasta)} (${e.datos.dias_habiles} días hábiles)`}${detalleIncidencia(e.datos)} (registró ${e.datos.registrado_por})`, incidencia_cancelada: `${e.datos.registrado_por} canceló la incidencia del evento ${e.datos.incidencia_id}${e.datos.motivo ? `: "${e.datos.motivo}"` : ''}`, vacaciones_ajuste: `${e.datos.registrado_por} ajustó su saldo de vacaciones de ${e.datos.antes} a ${e.datos.despues} días${e.datos.motivo ? `: "${e.datos.motivo}"` : ''}`, retardo_justificado: `Retardo del ${fechaCorta(e.datos.fecha)} con permiso: "${e.datos.motivo}" (autorizó ${e.datos.autorizado_por}${e.datos.registrado_por && e.datos.registrado_por !== e.datos.autorizado_por ? `; registró ${e.datos.registrado_por}` : ''}). La hora real se conserva`, nip_creado: `Creó su NIP de firma (${NIP_DONDE[e.datos.canal] ?? 'con clave temporal de RH'})`, nip_cambiado: `Cambió su NIP de firma (${NIP_DONDE[e.datos.canal] ?? e.datos.canal})`, nip_bloqueado: `NIP de firma bloqueado ${e.datos.minutos} min en Mi checador por intentos incorrectos`, vinculacion_qr_creada: `${e.datos.registrado_por} le mostró un QR para vincular su celular`, dispositivo_vinculado: `Vinculó su celular #${e.datos.dispositivo_id}${e.datos.descripcion ? ` (${e.datos.descripcion})` : ''} ${e.datos.metodo === 'qr' ? 'con el QR de RH' : 'con código'} (IP ${e.datos.ip ?? '-'})`, dispositivo_desvinculado: `Celular #${e.datos.dispositivo_id} desvinculado ${{ rh: `por RH (${e.datos.registrado_por ?? '-'})`, nuevo_celular: 'al vincular otro celular', trabajador: 'por el trabajador' }[e.datos.por] ?? ''}`, notificaciones_activadas: `Activó las notificaciones en su celular #${e.datos.dispositivo_id}`, nip_restablecido: `RH (${e.datos.registrado_por}) restableció su NIP de firma`, enlace_creado: `Enlace de firma generado por ${e.datos.registrado_por} (vence ${fechaCorta(String(e.datos.expira).slice(0, 10))})`, enlace_compartido: `${e.datos.registrado_por} compartió el enlace de firma (${e.datos.medio === 'whatsapp' ? 'por mensaje desde su teléfono' : 'copiado'})`, enlace_bloqueado: `Enlace de firma bloqueado ${e.datos.minutos} min por NIP incorrectos`, enlace_cancelado: 'Enlace de firma cancelado por 10 NIP incorrectos', aviso_pospuesto: `Eligió firmar más tarde (${e.datos.evento === 'convenio_por_firmar' ? 'convenio' : 'semana'})`, aviso_enviado: `${RECORDATORIO[e.datos.evento] ? `${e.datos.registrado_por ?? 'RH'} le recordó ${RECORDATORIO[e.datos.evento]}` : `Aviso "${e.datos.evento}"`}: ${e.datos.resultado === 'enviado' ? `enviado por ${CANAL_AVISO[e.datos.canal] ?? e.datos.canal}` : e.datos.resultado === 'sin_canal' ? 'no tenía notificaciones activas' : 'pendiente; se muestra al registrar'}` }[e.datos.asunto] ?? e.datos.asunto),
   };
   const constancias = [...new Map([...eventos, ...convEventos].map((e) => [e.id, e])).values()]
     .filter((e) => DESCR[e.clase] && e.clase !== 'checada' && e.clase !== 'correccion_aprobada')

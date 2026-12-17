@@ -115,7 +115,7 @@ test('semana: ver, confirmar con PIN y foto; resumen viejo no; otra empresa no v
   const f = await api('POST', '/kiosco/semana/confirmar', K, { pin: '4826', resumen_id: nuevo, acepto: true, foto: FOTO });
   assert.equal(f.status, 201);
   const { rows: [e] } = await db.query(`SELECT datos FROM bitacora WHERE id = $1`, [f.body.evento]);
-  assert.deepEqual([e.datos.canal, e.datos.metodo, e.datos.centro, e.datos.version_resumen], ['tablet', 'pin_tablet', 'Entrada', 2]);
+  assert.deepEqual([e.datos.canal, e.datos.metodo, e.datos.centro, e.datos.version_resumen], ['tablet', 'pin_tablet', 'Entrada', 3]);
   assert.ok(e.datos.evidencia.foto_sha256 && e.datos.hash_resumen);
   assert.equal((await api('GET', `/rh/firmas?semana=${pasado}`, RH)).body.firmas.find((x) => x.empleado.id === juan.id).estado, 'firmada');
   assert.equal((await api('POST', '/kiosco/semana/confirmar', K, { pin: '4826', resumen_id: nuevo, acepto: true })).status, 409, 'una sola vez');

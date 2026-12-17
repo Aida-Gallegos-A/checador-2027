@@ -10,6 +10,7 @@ import { enviarResumenes } from '../firmasSemanales.js';
 import { leerFiscales } from '../lib/fiscal.js';
 import { ERROR_REGISTRO_PATRONAL, errorCurp, normalizarCurp, normalizarRegistroPatronal } from '../lib/identidad.js';
 import { MOTIVOS_EXENCION } from '../lib/tamano.js';
+import { categoriaCorreccion } from '../lib/incidencias.js';
 import { tamanoEmpresa } from '../cumplimiento.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
@@ -75,6 +76,7 @@ export function rutasRh(db) {
     const b = req.body ?? {};
     const r2 = await db.transaction((tx) => registrarIncidencia(tx, req.empresa, {
       empleadoId: b.empleado_id, tipo: b.tipo, desde: b.desde, hasta: b.hasta, motivo: b.motivo, registradoPor: b.registrado_por,
+      tipoIncapacidad: b.tipo_incapacidad, folio: b.folio,
     }));
     if (r2.error) return res.status(r2.status).json({ error: r2.error });
     const { rows: [emp] } = await db.query(`SELECT id, dias_descanso, fecha_ingreso FROM empleados WHERE id = $1`, [r2.evento.empleado_id]);
@@ -82,9 +84,12 @@ export function rutasRh(db) {
     res.status(201).json({ id: r2.evento.id, dias: r2.dias, vacaciones: saldo });
   });
 
-  // Cancelar no borra: deja otra constancia que la anula.
+  // Cancelar no borra: deja otra constancia que la anula, con el motivo (obligatorio).
   r.post('/incidencias/:id/cancelar', async (req, res) => {
     const id = Number(req.params.id);
+    const motivo = limpio(req.body?.motivo);
+    if (!motivo) return res.status(400).json({ error: 'Escribe por qué se cancela la incidencia' });
+    if (motivo.length > 500) return res.status(400).json({ error: 'El motivo es demasiado largo (máximo 500 caracteres)' });
     const r2 = await db.transaction(async (tx) => {
       const { rows: [inc] } = await tx.query(
         `SELECT id, empleado_id FROM bitacora WHERE id = $1 AND empresa_id = $2 AND clase = 'nota' AND datos->>'asunto' = 'incidencia'`, [id, req.empresa.id],
@@ -96,7 +101,7 @@ export function rutasRh(db) {
       if (ya) return { status: 409, error: 'Ya estaba cancelada' };
       await agregarEvento(tx, {
         empresa_id: req.empresa.id, empleado_id: inc.empleado_id, clase: 'nota',
-        datos: { asunto: 'incidencia_cancelada', incidencia_id: id, motivo: limpio(req.body?.motivo), registrado_por: limpio(req.body?.registrado_por) ?? 'RH' },
+        datos: { asunto: 'incidencia_cancelada', incidencia_id: id, motivo, registrado_por: limpio(req.body?.registrado_por) ?? 'RH' },
       });
       return { ok: true };
     });
@@ -887,9 +892,9 @@ export function rutasRh(db) {
 
   // Solicitar: agregar una checada que faltó o reemplazar una existente. El original nunca se toca.
   r.post('/correcciones', async (req, res) => {
-    const { empleado_id, reemplaza = null, tipo, hora, motivo, solicitado_por } = req.body ?? {};
+    const { empleado_id, reemplaza = null, tipo, hora, motivo, solicitado_por, categoria } = req.body ?? {};
     const r2 = await solicitarCorreccion(db, req.empresa.id, {
-      empleadoId: empleado_id, reemplaza, tipo, hora, motivo, solicitadoPor: solicitado_por, origen: 'rh',
+      empleadoId: empleado_id, reemplaza, tipo, hora, motivo, solicitadoPor: solicitado_por, origen: 'rh', categoria,
     });
     if (r2.error) return res.status(r2.status).json({ error: r2.error });
     res.status(201).json({ id: r2.id, estado: 'pendiente' });
@@ -955,6 +960,7 @@ export function rutasRh(db) {
           tipo: sol.datos.tipo,
           reemplaza: sol.datos.reemplaza,
           motivo: sol.datos.motivo,
+          categoria: categoriaCorreccion(sol.datos),
           solicitado_por: sol.datos.solicitado_por,
           decidido_por: decidido_por.trim(),
           comentario,
@@ -1063,7 +1069,7 @@ export function rutasRh(db) {
     const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
     const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lineas = [
-      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'festivos_trabajados', 'faltas', 'faltas_por_validar', 'faltas_justificadas', 'permisos_sin_goce', 'vacaciones', 'incapacidad', 'firma', 'registro'],
+      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'festivos_trabajados', 'faltas', 'faltas_por_validar', 'faltas_justificadas', 'permisos_sin_goce', 'vacaciones', 'incapacidad', 'firma', 'registro', 'permisos_con_goce', 'comisiones', 'fallas_tecnicas'],
       ...semanas.map((s) => [
         s.empleado.numero, s.empleado.nombre, s.empleado.modalidad, lunes, s.semana.dias, s.semana.ordinarias,
         s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo, s.semana.diasDescansoTrabajados, s.semana.festivosTrabajados,
@@ -1071,6 +1077,7 @@ export function rutasRh(db) {
         firmas.get(s.empleado.id)?.estado ?? 'sin_enviar',
         // Exentos que registran: su registro es voluntario (lineamientos de la STPS).
         s.empleado.exento ? 'voluntario' : 'obligatorio',
+        s.semana.permisosConGoce, s.semana.comisiones, s.semana.fallasTecnicas,
       ]),
     ];
     res.type('text/csv; charset=utf-8')

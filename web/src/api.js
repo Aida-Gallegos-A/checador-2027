@@ -253,10 +253,20 @@ export const TIPOS = {
   regreso_comida: 'Regreso de comer',
   salida: 'Salida',
 };
+/** Catálogo de incidencias (lineamientos de la STPS). El olvido y la corrección son categorías de las correcciones. */
 export const TIPOS_INCIDENCIA = {
-  falta_injustificada: 'Falta injustificada', falta_justificada: 'Falta justificada (con goce)', permiso_sin_goce: 'Permiso sin goce',
+  falta_injustificada: 'Falta injustificada', falta_justificada: 'Falta justificada (con goce)',
+  permiso_con_goce: 'Permiso con goce', permiso_sin_goce: 'Permiso sin goce',
   vacaciones: 'Vacaciones', incapacidad: 'Incapacidad (IMSS)',
+  comision: 'Comisión de trabajo', falla_tecnica: 'Falla técnica del sistema',
 };
+/** De una incapacidad solo se registran fechas, tipo y folio: nunca diagnóstico. */
+export const TIPOS_INCAPACIDAD = { enfermedad_general: 'Enfermedad general', riesgo_trabajo: 'Riesgo de trabajo', maternidad: 'Maternidad' };
+export const CATEGORIAS_CORRECCION = { olvido: 'Olvido de registro', correccion: 'Corrección de un registro', falla_tecnica: 'Falla técnica' };
+/** Lo que se lee de una incidencia: tipo y folio en una incapacidad; la nota en las demás. */
+export const detalleAusencia = (a) => (a.tipo === 'incapacidad'
+  ? [TIPOS_INCAPACIDAD[a.tipo_incapacidad], a.tipo_incapacidad ? (a.folio ? `folio ${a.folio}` : 'sin folio') : null].filter(Boolean).join(', ')
+  : a.motivo ?? a.nota ?? a.nombre ?? '');
 /** Cómo se lee cada día sin jornada en las tablas. */
 export const AUSENCIAS = { ...TIPOS_INCIDENCIA, festivo: 'Festivo', falta_por_validar: 'Falta por validar' };
 export const MODALIDADES = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido' };

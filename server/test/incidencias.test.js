@@ -96,8 +96,8 @@ test('día sin registro de un presencial → falta por validar; RH la clasifica 
   // Miércoles a jueves vacaciones, viernes incapacidad, sábado falta injustificada.
   const vac = await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'vacaciones', desde: dia(2), hasta: dia(3), motivo: 'Viaje' });
   assert.equal(vac.status, 201);
-  assert.equal((await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'incapacidad', desde: dia(3), hasta: dia(4) })).status, 409, 'no se enciman');
-  assert.equal((await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'incapacidad', desde: dia(4) })).status, 201);
+  assert.equal((await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'incapacidad', tipo_incapacidad: 'enfermedad_general', desde: dia(3), hasta: dia(4) })).status, 409, 'no se enciman');
+  assert.equal((await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'incapacidad', tipo_incapacidad: 'enfermedad_general', folio: 'AB123456', desde: dia(4) })).status, 201);
   const falta = await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'falta_injustificada', desde: dia(5) });
   assert.equal(falta.status, 201);
   assert.equal((await api('POST', '/rh/incidencias', RH, { empleado_id: id, tipo: 'falta_injustificada', desde: sumarDias(hoy, 3) })).status, 400, 'una falta no se adelanta');
@@ -112,7 +112,7 @@ test('día sin registro de un presencial → falta por validar; RH la clasifica 
 
   // Cancelar no borra: el sábado vuelve a quedar por validar.
   assert.equal((await api('POST', `/rh/incidencias/${falta.body.id}/cancelar`, RH, { motivo: 'Se equivocó RH' })).status, 200);
-  assert.equal((await api('POST', `/rh/incidencias/${falta.body.id}/cancelar`, RH, {})).status, 409);
+  assert.equal((await api('POST', `/rh/incidencias/${falta.body.id}/cancelar`, RH, { motivo: 'Otra vez' })).status, 409);
   s = await semana();
   if (!festivo(dia(5))) assert.equal(s.ausencias.find((a) => a.fecha === dia(5)).tipo, 'falta_por_validar');
 

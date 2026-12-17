@@ -6,7 +6,7 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 2 (tamaño, calendario y exentos).
+Última actualización: fase 3 (catálogo de incidencias).
 
 ## Calendario, tamaño y exentos
 
@@ -30,17 +30,20 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 | Faltantes de trabajadores existentes | Cumple | Aviso «Datos que pide la STPS» en Resumen y Empleados (`GET /api/rh/datos-obligatorios`), donde se completan en el momento. No frena el registro de jornada | — |
 | Historial de cambios de esos datos | Cumple | Notas `alta_empleado` y `cambio_empleado` con valor anterior, valor nuevo, quién lo hizo y cuándo | — |
 | Fecha, inicio, término, descansos, horas ordinarias y extra | Cumple | Bitácora y [jornada.js](../server/src/lib/jornada.js) | — |
-| Incidencias en el detalle de la jornada | Parcial | Se cuentan en el cálculo y en `nomina.csv` | Fases 3 y 5 |
+| Incidencias en el detalle de la jornada | Cumple | Resumen semanal que firma el trabajador (versión 3), expediente PDF, prenómina y `nomina.csv` | Exportaciones (fase 5) |
 
 ## Incidencias
 
-| Requisito | Estado | Pendiente |
-|---|---|---|
-| Falla técnica | No cumple | Fase 3 |
-| Comisión de trabajo | No cumple | Fase 3 |
-| Olvido al checar | Parcial: es un motivo de corrección | Fase 3 |
-| Incapacidad (solo fechas, tipo y folio) | Parcial: tiene un campo de motivo libre | Fase 3 |
-| Corrección, faltas, vacaciones, permiso sin goce | Cumple | Falta el permiso con goce como tipo aparte (fase 3) |
+| Requisito | Estado | Dónde | Pendiente |
+|---|---|---|---|
+| Falla técnica | Cumple | Incidencia `falla_tecnica` con descripción obligatoria, y categoría «Falla técnica» en las correcciones (las horas que faltan se agregan con una corrección) | Registro alterno (fase 6) |
+| Comisión de trabajo | Cumple | Incidencia `comision` con descripción obligatoria | — |
+| Olvido al checar | Cumple | Categoría «Olvido de registro» de la corrección (`categoria` en `correccion_solicitada` y `correccion_aprobada`); las anteriores se clasifican solas: sin registro que reemplazar es olvido | — |
+| Corrección de un registro | Cumple | Categoría «Corrección de un registro» del flujo de correcciones; el original se conserva | — |
+| Incapacidad (solo fechas, tipo y folio) | Cumple | Tipo obligatorio (enfermedad general, riesgo de trabajo, maternidad) y folio opcional. El texto libre no se guarda. Las incapacidades anteriores con motivo libre siguen en la bitácora (no se puede editar), pero el motivo ya no se muestra en pantallas, resumen, prenómina ni expediente | — |
+| Faltas, vacaciones, permisos con y sin goce | Cumple | `permiso_con_goce` es un tipo aparte | — |
+| Cancelar sin borrar | Cumple | La cancelación pide motivo y queda como otra nota (`incidencia_cancelada`); el expediente muestra las canceladas con quién, cuándo y por qué | — |
+| Incidencias en la firma semanal | Cumple | Resumen versión 3: incidencias de la semana y tipo de cada corrección. Si cambia una incidencia, la firma queda desactualizada. Las firmas de la versión 2 se siguen comparando igual | — |
 
 ## Requisitos técnicos
 
@@ -72,4 +75,5 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 - **Tablet sin internet.** Guarda el PIN cifrado con una llave pública del servidor y no muestra el nombre mientras no hay conexión (fase 6).
 - **«Mis registros» en la tablet.** Pide el PIN y además el NIP de firma (fase 4).
 - **Exentos.** Siguen contando para el tamaño de la empresa. La exención es solo del registro electrónico: si registran, sus horas cuentan igual.
+- **Incapacidades viejas con motivo libre.** No se pueden editar (la bitácora no se toca), así que el motivo se oculta en todo lo que se muestra o se imprime.
 - **Eventos nuevos.** Entran a la bitácora como `nota` con su asunto. No se toca la restricción de tipos de evento y las migraciones son solo aditivas.

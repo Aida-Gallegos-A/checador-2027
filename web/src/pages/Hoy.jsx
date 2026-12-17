@@ -12,18 +12,20 @@ const ESTADO = {
   vacaciones: { texto: 'Vacaciones', clase: 'estado-nom' },
   incapacidad: { texto: 'Incapacidad', clase: 'estado-nom' },
   permiso: { texto: 'Permiso', clase: 'estado-nom' },
+  comision: { texto: 'En comisión', clase: 'estado-nom' },
+  falla_tecnica: { texto: 'Falla técnica', clase: 'estado-pendiente' },
   falta: { texto: 'Falta', clase: 'estado-objetada' },
   festivo: { texto: 'Festivo', clase: 'estado-sin_enviar' },
   falta_por_validar: { texto: 'Falta por validar', clase: 'estado-objetada' },
 };
-const AUSENTE = new Set(['sin_registro', 'descanso', 'vacaciones', 'incapacidad', 'permiso', 'falta', 'festivo', 'falta_por_validar']);
+const AUSENTE = new Set(['sin_registro', 'descanso', 'vacaciones', 'incapacidad', 'permiso', 'comision', 'falla_tecnica', 'falta', 'festivo', 'falta_por_validar']);
 const RECORDAR = { comida: 'Recordar comida', salida: 'Recordar salida', entrada: 'Recordar entrada' };
 const AVISO = {
   recordatorio_comida: 'comida', recordatorio_salida: 'salida', recordatorio_entrada: 'entrada',
   comida_no_registrada: 'comida (automático)', jornada_abierta: 'jornada abierta (automático)',
 };
 const FILTROS = { todos: 'Todos', alertas: 'Con alerta', trabajando: 'Trabajando', en_comida: 'En comida', sin_registro: 'Sin registro', falta_por_validar: 'Faltas por validar', salio: 'Ya salieron', ausentes: 'Vacaciones y permisos', descanso: 'Descansan hoy' };
-const AUSENCIA_CONOCIDA = new Set(['vacaciones', 'incapacidad', 'permiso', 'falta', 'festivo']);
+const AUSENCIA_CONOCIDA = new Set(['vacaciones', 'incapacidad', 'permiso', 'comision', 'falla_tecnica', 'falta', 'festivo']);
 
 export default function Hoy({ onAviso }) {
   const [d, setD] = useState(null);

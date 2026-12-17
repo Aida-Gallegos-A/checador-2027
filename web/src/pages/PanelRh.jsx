@@ -12,7 +12,7 @@ import Prenomina from './Prenomina.jsx';
 import Incidencia from '../components/Incidencia.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
-import { AUSENCIAS, ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
+import { AUSENCIAS, CATEGORIAS_CORRECCION, detalleAusencia, ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
 import DatosObligatorios from '../components/DatosObligatorios.jsx';
 
 const SECCIONES = { resumen: 'Resumen', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
@@ -290,8 +290,9 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
   const [incidencia, setIncidencia] = useState(null); // { fecha, tipo }
 
   async function cancelarIncidencia(a) {
-    const motivo = prompt(`¿Por qué se cancela «${AUSENCIAS[a.tipo]}»? (queda en la bitácora; no se borra)`);
+    const motivo = prompt(`¿Por qué se cancela «${AUSENCIAS[a.tipo]}»? Es obligatorio: queda en la bitácora y la incidencia no se borra.`);
     if (motivo === null) return;
+    if (!motivo.trim()) { setError('Para cancelar una incidencia escribe por qué se cancela.'); return; }
     try {
       await rh.cancelarIncidencia(a.incidencia, { motivo });
       onCorreccion('Incidencia cancelada. Queda la constancia en la bitácora.');
@@ -378,7 +379,7 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     <td>{fechaCorta(a.fecha)}</td>
                     <td colSpan={4}>
                       <span className={`estado ${a.tipo === 'falta_por_validar' || a.tipo === 'falta_injustificada' ? 'estado-objetada' : 'estado-nom'}`}>{AUSENCIAS[a.tipo]}</span>
-                      {(a.motivo || a.nombre) && <span className="tenue"> {a.motivo ?? a.nombre}</span>}
+                      {detalleAusencia(a) && <span className="tenue"> {detalleAusencia(a)}</span>}
                     </td>
                     <td>
                       {a.tipo === 'falta_por_validar' && <button className="enlace" onClick={() => setIncidencia({ fecha: a.fecha, tipo: 'falta_injustificada' })}>Clasificar</button>}
@@ -423,13 +424,13 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                     {(e.datos.banderas ?? []).length > 0 && ` · ⚠ ${e.datos.banderas.join(', ').replaceAll('_', ' ')}`}
                   </span>
                   {!reemplazadas.has(e.id) && e.clase === 'checada' && (
-                    <button className="enlace" onClick={() => setForm({ tipo: e.datos.tipo, reemplaza: e.id, hora: aLocal(e.hora), motivo: '', solicitado_por: '' })}>Corregir</button>
+                    <button className="enlace" onClick={() => setForm({ tipo: e.datos.tipo, reemplaza: e.id, hora: aLocal(e.hora), motivo: '', solicitado_por: '', categoria: 'correccion' })}>Corregir</button>
                   )}
                 </li>
               ))}
             </ul>
             {!form && (
-              <button className="boton-secundario" onClick={() => setForm({ tipo: 'salida', reemplaza: null, hora: '', motivo: '', solicitado_por: '' })}>
+              <button className="boton-secundario" onClick={() => setForm({ tipo: 'salida', reemplaza: null, hora: '', motivo: '', solicitado_por: '', categoria: 'olvido' })}>
                 Agregar registro faltante
               </button>
             )}
@@ -439,6 +440,12 @@ function DetalleEmpleado({ empleado, semana, onCerrar, onCorreccion }) {
                 <label>Tipo
                   <select value={form.tipo} onChange={(e) => setForm({ ...form, tipo: e.target.value })}>
                     {Object.entries(TIPOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </label>
+                <label>¿Qué pasó?
+                  <select value={form.categoria} onChange={(e) => setForm({ ...form, categoria: e.target.value })}>
+                    <option value={form.reemplaza ? 'correccion' : 'olvido'}>{CATEGORIAS_CORRECCION[form.reemplaza ? 'correccion' : 'olvido']}</option>
+                    <option value="falla_tecnica">{CATEGORIAS_CORRECCION.falla_tecnica} (la tablet, el celular o el sistema no funcionó)</option>
                   </select>
                 </label>
                 <label>Hora correcta<input type="datetime-local" required value={form.hora} onChange={(e) => setForm({ ...form, hora: e.target.value })} /></label>
@@ -505,6 +512,7 @@ function Correcciones({ version, onCambio, onAviso }) {
           <article key={c.id} className="tarjeta">
             <header>
               <strong>{c.empleado}</strong> <span className="tenue">· pidió {c.solicitado_por}, {fechaHora(c.solicitada_en)}</span>
+              <span className="chip">{CATEGORIAS_CORRECCION[c.categoria] ?? c.categoria}</span>
               {c.origen !== 'rh' && <span className="chip chip-info">La pidió el trabajador desde {c.origen === 'kiosco' ? 'el kiosco' : 'Mi checador'}</span>}
             </header>
             <div className="comparar">

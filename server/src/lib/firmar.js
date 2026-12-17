@@ -8,11 +8,14 @@ const error = (status, mensaje) => ({ status, error: mensaje });
 
 /** ¿Los registros siguen como cuando se envió el resumen? Si no, no se firma uno viejo. */
 export async function resumenVigente(db, resumen) {
-  if (resumen.datos.resumen?.version !== 2) return true;
+  const version = resumen.datos.resumen?.version;
+  if (!(version >= 2)) return true;
   const empresa = await obtenerEmpresa(db, resumen.empresa_id);
-  const { rows: [emp] } = await db.query(`SELECT id, nombre, tipo_jornada, hora_entrada FROM empleados WHERE id = $1`, [resumen.empleado_id]);
+  const { rows: [emp] } = await db.query(
+    `SELECT id, nombre, tipo_jornada, hora_entrada, dias_descanso, modalidad, fecha_ingreso, creado_en FROM empleados WHERE id = $1`, [resumen.empleado_id],
+  );
   const [s] = await semanasDeEmpleados(db, empresa, [emp], resumen.datos.semana);
-  return huellaResumen(armarResumen(s, empresa.zona_horaria)) === resumen.datos.hash_resumen;
+  return huellaResumen(armarResumen(s, empresa.zona_horaria, version)) === resumen.datos.hash_resumen;
 }
 
 /** El resumen, solo si es de esa persona y de esa empresa, y todavía se puede responder. */

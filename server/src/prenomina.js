@@ -1,7 +1,7 @@
 // Prenómina para el contador: lo que pasó con cada trabajador en un periodo de pago (semana, quincena, mes o libre).
 // No calcula dinero: da días, horas y movimientos para que el contador aplique sueldos, primas y descuentos.
 import { diaDeSemana, fechaLocal, lunesDe, sumarDias } from './lib/jornada.js';
-import { TIPOS_INCIDENCIA } from './lib/incidencias.js';
+import { TIPOS_INCAPACIDAD, TIPOS_INCIDENCIA } from './lib/incidencias.js';
 import { empleadosActivos, estadoFirmas, firmasConCambios, saldosVacaciones, semanasDeEmpleados, semanaTerminada } from './servicios.js';
 
 const ESTADO_FIRMA = {
@@ -90,7 +90,11 @@ export async function prenomina(db, empresa, desde, hasta) {
         const nombre = au.tipo === 'festivo' ? `Festivo: ${au.nombre}` : NOMBRE_AUSENCIA[au.tipo] ?? au.tipo;
         a.movimientos.push({
           fecha: au.fecha, tipo: nombre,
-          detalle: [au.motivo, au.trabajo ? 'Ojo: ese día sí checó' : null].filter(Boolean).join(' · '),
+          detalle: [
+            au.tipo === 'incapacidad' ? TIPOS_INCAPACIDAD[au.tipo_incapacidad] ?? null : null,
+            au.tipo === 'incapacidad' ? (au.folio ? `folio ${au.folio}` : 'sin folio') : null,
+            au.motivo, au.trabajo ? 'Ojo: ese día sí checó' : null,
+          ].filter(Boolean).join(' · '),
           goce: au.tipo === 'festivo' ? 'Sí' : au.tipo === 'falta_por_validar' ? 'Por definir' : tipo ? (tipo.pagado ? 'Sí' : 'No') : '',
         });
       }
@@ -129,6 +133,9 @@ export async function prenomina(db, empresa, desde, hasta) {
       permisos_sin_goce: n('permiso_sin_goce'),
       incapacidad: n('incapacidad'),
       faltas_justificadas: n('falta_justificada'),
+      permisos_con_goce: n('permiso_con_goce'),
+      comisiones: n('comision'),
+      fallas_tecnicas: n('falla_tecnica'),
       vacaciones: n('vacaciones'),
       festivos_descansados: n('festivo'),
       dias_a_pagar: Math.max(0, diasPeriodo - sinGoce),

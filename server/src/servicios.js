@@ -5,7 +5,8 @@ import {
 } from './lib/jornada.js';
 import { agregarEvento, jsonCanonico, sha256 } from './lib/cadena.js';
 import {
-  aniosCumplidos, aniversario, diaHabil, diasGanados, diasPorAnio, fechasHabiles, festivo, TIPOS_INCIDENCIA,
+  aniosCumplidos, aniversario, CATEGORIAS_CORRECCION, categoriaCorreccion, diaHabil, diasGanados, diasPorAnio, fechasHabiles, festivo, normalizarFolio,
+  TIPOS_INCAPACIDAD, TIPOS_INCIDENCIA,
 } from './lib/incidencias.js';
 import { VERSIONES_CAMPO_VIGENTES } from './documentos/convenio.js';
 
@@ -122,9 +123,40 @@ export async function incidenciasDe(db, empresaId, desde, hasta, empleadoId = nu
       ORDER BY i.id`,
     [empresaId, desde, hasta, empleadoId],
   );
-  return rows.map((r) => ({
+  return rows.map(incidenciaDeFila);
+}
+
+/**
+ * Una incidencia tal como se muestra. De una incapacidad nunca se muestra texto libre: las registradas antes del
+ * catálogo podían traer un motivo y ese texto podría hablar de la salud del trabajador.
+ */
+function incidenciaDeFila(r) {
+  const incapacidad = r.datos.tipo === 'incapacidad';
+  return {
     id: r.id, empleado_id: r.empleado_id, tipo: r.datos.tipo, desde: r.datos.desde, hasta: r.datos.hasta,
-    motivo: r.datos.motivo ?? null, registrado_por: r.datos.registrado_por ?? null, en: r.hora_servidor,
+    motivo: incapacidad ? null : r.datos.motivo ?? null,
+    ...(incapacidad ? { tipo_incapacidad: r.datos.tipo_incapacidad ?? null, folio: r.datos.folio ?? null } : {}),
+    registrado_por: r.datos.registrado_por ?? null, en: r.hora_servidor,
+  };
+}
+
+/** Todas las incidencias de un rango, también las canceladas (con quién, cuándo y por qué). Para el expediente. */
+export async function historialIncidencias(db, empresaId, desde, hasta, empleadoId) {
+  const { rows } = await db.query(
+    `SELECT i.id, i.empleado_id, i.hora_servidor, i.datos, c.id AS cancelada_id, c.hora_servidor AS cancelada_en, c.datos AS cancelacion
+       FROM bitacora i
+       LEFT JOIN bitacora c ON c.empresa_id = i.empresa_id AND c.clase = 'nota'
+             AND c.datos->>'asunto' = 'incidencia_cancelada' AND (c.datos->>'incidencia_id')::int = i.id
+      WHERE i.empresa_id = $1 AND i.clase = 'nota' AND i.datos->>'asunto' = 'incidencia'
+        AND i.datos->>'desde' <= $3 AND i.datos->>'hasta' >= $2 AND i.empleado_id = $4
+      ORDER BY i.datos->>'desde', i.id`,
+    [empresaId, desde, hasta, empleadoId],
+  );
+  return rows.map((r) => ({
+    ...incidenciaDeFila(r),
+    cancelada: r.cancelada_id
+      ? { evento: r.cancelada_id, en: r.cancelada_en, por: r.cancelacion.registrado_por ?? null, motivo: r.cancelacion.motivo ?? null }
+      : null,
   }));
 }
 
@@ -151,7 +183,13 @@ function ausenciasDe(emp, empresa, lunes, domingo, jornadas, incidencias, ahora)
   for (let d = lunes; d <= domingo && d <= hoy; d = sumarDias(d, 1)) {
     const inc = [...incidencias].reverse().find((i) => i.desde <= d && i.hasta >= d);
     // Un rango (p. ej. vacaciones del 22 al 31) no cuenta sus días de descanso ni festivos, salvo que haya trabajado.
-    if (inc && (diaHabil(d, emp.dias_descanso) || trabajados.has(d))) { r.push({ fecha: d, tipo: inc.tipo, incidencia: inc.id, motivo: inc.motivo, trabajo: trabajados.has(d) }); continue; }
+    if (inc && (diaHabil(d, emp.dias_descanso) || trabajados.has(d))) {
+      r.push({
+        fecha: d, tipo: inc.tipo, incidencia: inc.id, motivo: inc.motivo, trabajo: trabajados.has(d),
+        ...(inc.tipo === 'incapacidad' ? { tipo_incapacidad: inc.tipo_incapacidad, folio: inc.folio } : {}),
+      });
+      continue;
+    }
     if (trabajados.has(d)) continue;
     const fest = festivo(d);
     if (fest) { r.push({ fecha: d, tipo: 'festivo', nombre: fest }); continue; }
@@ -173,6 +211,7 @@ function contarAusencias(ausencias) {
   return {
     faltas: n('falta_injustificada'), faltasPorValidar: n('falta_por_validar'), faltasJustificadas: n('falta_justificada'),
     permisosSinGoce: n('permiso_sin_goce'), vacaciones: n('vacaciones'), incapacidad: n('incapacidad'), festivos: n('festivo'),
+    permisosConGoce: n('permiso_con_goce'), comisiones: n('comision'), fallasTecnicas: n('falla_tecnica'),
   };
 }
 
@@ -249,8 +288,10 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     const banderas = propios
       .filter((e) => fechaLocal(e.hora, empresa.zona_horaria) >= lunes && fechaLocal(e.hora, empresa.zona_horaria) <= domingo)
       .flatMap((e) => (e.datos.banderas ?? []).map((b) => ({ bandera: b, evento: e.id, hora: e.hora })));
-    const corregidas = propios.filter((e) => e.clase === 'correccion_aprobada').map((e) => e.id);
-    return { empleado: emp, lunes, domingo, jornadas, ausencias, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas };
+    const aprobadas = propios.filter((e) => e.clase === 'correccion_aprobada');
+    const corregidas = aprobadas.map((e) => e.id);
+    const categorias = new Map(aprobadas.map((e) => [e.id, categoriaCorreccion(e.datos)]));
+    return { empleado: emp, lunes, domingo, jornadas, ausencias, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas, categorias };
   });
 }
 
@@ -384,13 +425,15 @@ export function instanteLocal(fecha, horaLocal, zona) {
  * La usan RH, el kiosco y Mi checador; `origen` deja constancia de quién la pidió y desde dónde.
  * Devuelve { id } o { status, error }.
  */
-export async function solicitarCorreccion(db, empresaId, { empleadoId, reemplaza = null, tipo, hora, motivo, solicitadoPor, origen = 'rh' }) {
+export async function solicitarCorreccion(db, empresaId, { empleadoId, reemplaza = null, tipo, hora, motivo, solicitadoPor, origen = 'rh', categoria }) {
   const horaProp = new Date(hora);
   if (!TIPOS_CHECADA.includes(tipo)) return { status: 400, error: 'Tipo inválido' };
   if (Number.isNaN(+horaProp)) return { status: 400, error: 'Hora inválida' };
   if (horaProp > new Date()) return { status: 400, error: 'No se pueden registrar horas futuras' };
   if (!motivo?.trim() || !solicitadoPor?.trim()) return { status: 400, error: 'motivo y solicitado_por son obligatorios' };
   if (motivo.trim().length > 500) return { status: 400, error: 'El motivo es demasiado largo (máximo 500 caracteres)' };
+  if (categoria !== undefined && categoria !== null && categoria !== '' && !CATEGORIAS_CORRECCION[categoria]) return { status: 400, error: 'Categoría de corrección inválida' };
+  if (categoria === 'olvido' && reemplaza) return { status: 400, error: 'Un olvido es un registro que no existe: no reemplaza a otro' };
 
   const { rows: [emp] } = await db.query(`SELECT id FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(empleadoId), empresaId]);
   if (!emp) return { status: 404, error: 'Empleado no encontrado' };
@@ -405,7 +448,10 @@ export async function solicitarCorreccion(db, empresaId, { empleadoId, reemplaza
   }
   const evento = await db.transaction((tx) => agregarEvento(tx, {
     empresa_id: empresaId, empleado_id: emp.id, clase: 'correccion_solicitada', hora: horaProp,
-    datos: { tipo, reemplaza: reemplaza ? Number(reemplaza) : null, motivo: motivo.trim(), solicitado_por: solicitadoPor.trim(), origen },
+    datos: {
+      tipo, reemplaza: reemplaza ? Number(reemplaza) : null, motivo: motivo.trim(), solicitado_por: solicitadoPor.trim(), origen,
+      categoria: categoriaCorreccion({ categoria, reemplaza, motivo: motivo.trim() }),
+    },
   }));
   return { id: evento.id };
 }
@@ -432,6 +478,7 @@ export async function listarCorrecciones(db, empresaId, estado) {
     tipo: r.datos.tipo,
     hora_propuesta: r.hora_propuesta,
     motivo: r.datos.motivo,
+    categoria: categoriaCorreccion(r.datos),
     solicitado_por: r.datos.solicitado_por,
     origen: r.datos.origen ?? 'rh',
     solicitada_en: r.solicitada_en,
@@ -463,23 +510,44 @@ function resumenV1(s) {
 
 const horaLocal = (d, zona) => (d ? new Date(d).toLocaleTimeString('en-GB', { timeZone: zona, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : null);
 
-/** Lo que el trabajador firma: totales y el detalle de cada día. Si un registro cambia, cambia su huella. */
-export function armarResumen(s, zona) {
+/** Versión con la que se envían los resúmenes nuevos. */
+export const VERSION_RESUMEN = 3;
+
+/**
+ * Lo que el trabajador firma: totales y el detalle de cada día. Si un registro cambia, cambia su huella.
+ * Versión 3 (lineamientos de la STPS): además, las incidencias de la semana y de qué tipo fue cada corrección.
+ * Las versiones anteriores se arman igual que cuando se enviaron, para comparar su huella.
+ */
+export function armarResumen(s, zona, version = VERSION_RESUMEN) {
   const corregidas = new Set(s.corregidas ?? []);
-  return {
-    version: 2,
+  const v3 = version >= 3;
+  const r = {
+    version: v3 ? 3 : 2,
     ...resumenV1(s),
-    detalle: s.jornadas.map((j) => ({
-      fecha: j.fecha, entrada: horaLocal(j.entrada, zona), salida: horaLocal(j.salida, zona),
-      comida_min: j.minutosComida, trabajado_min: j.minutosTrabajados, retardo_min: j.retardo_min ?? null,
-      incompleta: j.incompleta, corregida: j.checadas.some((id) => corregidas.has(id)),
-      // Solo si lo hay: así no cambia la huella de las semanas ya enviadas sin permisos.
-      ...(j.retardo_min && j.justificacion ? { retardo_con_permiso: true } : {}),
-    })),
+    detalle: s.jornadas.map((j) => {
+      const categorias = v3 ? [...new Set(j.checadas.filter((id) => corregidas.has(id)).map((id) => s.categorias?.get(id) ?? 'correccion'))].sort() : [];
+      return {
+        fecha: j.fecha, entrada: horaLocal(j.entrada, zona), salida: horaLocal(j.salida, zona),
+        comida_min: j.minutosComida, trabajado_min: j.minutosTrabajados, retardo_min: j.retardo_min ?? null,
+        incompleta: j.incompleta, corregida: j.checadas.some((id) => corregidas.has(id)),
+        // Solo si lo hay: así no cambia la huella de las semanas ya enviadas sin permisos.
+        ...(j.retardo_min && j.justificacion ? { retardo_con_permiso: true } : {}),
+        ...(categorias.length ? { correcciones: categorias } : {}),
+      };
+    }),
   };
+  if (v3) {
+    r.incidencias = (s.ausencias ?? []).filter((a) => TIPOS_INCIDENCIA[a.tipo]).map((a) => ({
+      fecha: a.fecha, tipo: a.tipo, nombre: TIPOS_INCIDENCIA[a.tipo].nombre,
+      ...(a.tipo === 'incapacidad'
+        ? { tipo_incapacidad: a.tipo_incapacidad ?? null, folio: a.folio ?? null }
+        : a.motivo ? { nota: a.motivo } : {}),
+    }));
+  }
+  return r;
 }
 export const huellaResumen = (r) => sha256(jsonCanonico(r));
-const resumenComo = (s, zona, guardado) => (guardado?.version === 2 ? armarResumen(s, zona) : resumenV1(s));
+const resumenComo = (s, zona, guardado) => (guardado?.version >= 2 ? armarResumen(s, zona, guardado.version) : resumenV1(s));
 
 /**
  * Marca las firmas cuya semana cambió después de enviarse (una corrección, un registro sin conexión que llegó tarde…).
@@ -623,7 +691,8 @@ export async function estadoDelDia(db, empresa, ahora = new Date()) {
     // Sin registros hoy: lo que diga su incidencia (vacaciones, incapacidad…), festivo, descanso o falta por validar.
     const ausencia = s.ausencias.find((a) => a.fecha === hoy) ?? null;
     const ESTADO_AUSENCIA = {
-      vacaciones: 'vacaciones', incapacidad: 'incapacidad', falta_justificada: 'permiso', permiso_sin_goce: 'permiso',
+      vacaciones: 'vacaciones', incapacidad: 'incapacidad', falta_justificada: 'permiso', permiso_sin_goce: 'permiso', permiso_con_goce: 'permiso',
+      comision: 'comision', falla_tecnica: 'falla_tecnica',
       falta_injustificada: 'falta', festivo: 'festivo', falta_por_validar: 'falta_por_validar',
     };
     const sinJornada = ausencia ? ESTADO_AUSENCIA[ausencia.tipo] : descansaHoy ? 'descanso' : 'sin_registro';
@@ -695,7 +764,7 @@ export async function estadoDelDia(db, empresa, ahora = new Date()) {
  * Registra una incidencia (falta, vacaciones, incapacidad, permiso) por un día o un rango. Dentro de una transacción.
  * No se puede encimar con otra vigente: primero se cancela la anterior. Devuelve { evento, dias } o { status, error }.
  */
-export async function registrarIncidencia(tx, empresa, { empleadoId, tipo, desde, hasta, motivo, registradoPor }) {
+export async function registrarIncidencia(tx, empresa, { empleadoId, tipo, desde, hasta, motivo, registradoPor, tipoIncapacidad, folio }) {
   const FECHA = /^\d{4}-\d{2}-\d{2}$/;
   hasta = hasta || desde;
   if (!TIPOS_INCIDENCIA[tipo]) return { status: 400, error: 'Tipo de incidencia inválido' };
@@ -705,7 +774,16 @@ export async function registrarIncidencia(tx, empresa, { empleadoId, tipo, desde
   if (sumarDias(desde, 366) <= hasta) return { status: 400, error: 'El rango no puede pasar de un año' };
   const hoy = fechaLocal(new Date(), empresa.zona_horaria);
   if (tipo.startsWith('falta') && desde > hoy) return { status: 400, error: 'Una falta no se puede registrar por adelantado' };
-  const m = typeof motivo === 'string' && motivo.trim() ? motivo.trim().slice(0, 500) : null;
+  // De una incapacidad solo se guardan fechas, tipo y folio: el texto libre no se guarda (podría ser un diagnóstico).
+  const m = tipo !== 'incapacidad' && typeof motivo === 'string' && motivo.trim() ? motivo.trim().slice(0, 500) : null;
+  if (TIPOS_INCIDENCIA[tipo].pideNota && !m) return { status: 400, error: TIPOS_INCIDENCIA[tipo].pideNota };
+  let incapacidad = {};
+  if (tipo === 'incapacidad') {
+    if (!TIPOS_INCAPACIDAD[tipoIncapacidad]) return { status: 400, error: 'Indica el tipo de incapacidad: enfermedad general, riesgo de trabajo o maternidad' };
+    const f = normalizarFolio(folio);
+    if (f === undefined) return { status: 400, error: 'El folio de la incapacidad solo lleva letras, números y guiones (4 a 20)' };
+    incapacidad = { tipo_incapacidad: tipoIncapacidad, folio: f };
+  }
   const { rows: [emp] } = await tx.query(
     `SELECT id, nombre, dias_descanso FROM empleados WHERE id = $1 AND empresa_id = $2`, [Number(empleadoId), empresa.id],
   );
@@ -719,7 +797,7 @@ export async function registrarIncidencia(tx, empresa, { empleadoId, tipo, desde
   if (!dias) return { status: 400, error: 'En esas fechas no tiene días hábiles (son de descanso o festivos)' };
   const evento = await agregarEvento(tx, {
     empresa_id: empresa.id, empleado_id: emp.id, clase: 'nota',
-    datos: { asunto: 'incidencia', tipo, desde, hasta, dias_habiles: dias, motivo: m, registrado_por: registradoPor ?? 'RH' },
+    datos: { asunto: 'incidencia', tipo, desde, hasta, dias_habiles: dias, motivo: m, ...incapacidad, registrado_por: registradoPor ?? 'RH' },
   });
   return { evento, dias };
 }

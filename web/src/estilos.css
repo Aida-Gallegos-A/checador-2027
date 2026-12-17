@@ -505,3 +505,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .tamano-stps .estado { margin-right: 0.4rem; }
 .clasificacion-registro { border: 1px solid var(--borde); border-radius: 10px; padding: 0.6rem 0.85rem; display: grid; gap: 0.6rem; }
 .clasificacion-registro .chip { min-height: 44px; min-width: 96px; }
+
+/* Formularios: controles de al menos 44 px para dedo en tablet y celular. */
+.formulario input:not([type=checkbox]):not([type=radio]), .formulario select,
+.formulario .boton, .formulario .boton-secundario { min-height: 44px; }
