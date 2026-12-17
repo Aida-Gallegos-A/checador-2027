@@ -1,7 +1,7 @@
 // Consultas de negocio sobre la bitácora. Todo estado (correcciones, firmas) se deriva de eventos.
 import {
   alertasSemana, calcularJornadas, calcularSemana, checadasEfectivas, COMIDA_MIN,
-  esDescanso, fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, sumarDias, UMBRAL_NOM037,
+  esDescanso, fechaLocal, inicioDelDiaLocal, JORNADA_DIARIA, lugarDe, LUGARES_REMOTOS, lunesDe, minutosDeRetardo, normalizarHora, sumarDias, UMBRAL_NOM037,
 } from './lib/jornada.js';
 import { agregarEvento, jsonCanonico, sha256 } from './lib/cadena.js';
 import {
@@ -800,4 +800,70 @@ export async function registrarIncidencia(tx, empresa, { empleadoId, tipo, desde
     datos: { asunto: 'incidencia', tipo, desde, hasta, dias_habiles: dias, motivo: m, ...incapacidad, registrado_por: registradoPor ?? 'RH' },
   });
   return { evento, dias };
+}
+
+// ---------- Mis registros (Mi checador y tablet) ----------
+
+/**
+ * Lo que el trabajador ve de sus últimos `dias` días: sus registros (con correcciones aplicadas), sus incidencias
+ * y las aclaraciones que pidió. Es la base para pedir una aclaración dentro del plazo (lineamientos de la STPS).
+ */
+export async function registrosParaTrabajador(db, empresa, empleadoId, dias) {
+  const z = empresa.zona_horaria;
+  const hoy = fechaLocal(new Date(), z);
+  const desde = sumarDias(hoy, -(dias - 1));
+  const { rows } = await db.query(
+    `SELECT id, clase, hora, datos FROM bitacora
+      WHERE empresa_id = $1 AND empleado_id = $2 AND clase IN ('checada', 'correccion_aprobada') AND hora >= $3
+      ORDER BY hora, id`,
+    [empresa.id, empleadoId, inicioDelDiaLocal(desde, z)],
+  );
+  const reemplazadas = new Set(rows.filter((e) => e.clase === 'correccion_aprobada' && e.datos.reemplaza).map((e) => e.datos.reemplaza));
+  const correcciones = (await listarCorrecciones(db, empresa.id)).filter((c) => c.empleado_id === empleadoId && new Date(c.solicitada_en) >= inicioDelDiaLocal(desde, z));
+  const pendientePor = new Map(correcciones.filter((c) => c.estado === 'pendiente' && c.original).map((c) => [c.original.id, c]));
+  const incidencias = await incidenciasDe(db, empresa.id, desde, hoy, empleadoId);
+  return {
+    desde, hoy, dias,
+    registros: rows.filter((e) => !reemplazadas.has(e.id)).map((e) => ({
+      id: e.id, tipo: e.datos.tipo, hora: e.hora, fecha: fechaLocal(e.hora, z), lugar: lugarDe(e),
+      corregido: e.clase === 'correccion_aprobada', revision_pendiente: pendientePor.has(e.id),
+    })),
+    incidencias: incidencias.map((i) => ({
+      tipo: i.tipo, nombre: TIPOS_INCIDENCIA[i.tipo]?.nombre ?? i.tipo, desde: i.desde, hasta: i.hasta,
+      ...(i.tipo === 'incapacidad' ? { tipo_incapacidad: i.tipo_incapacidad, folio: i.folio } : i.motivo ? { nota: i.motivo } : {}),
+    })),
+    revisiones: correcciones.map((c) => ({
+      id: c.id, tipo: c.tipo, hora_propuesta: c.hora_propuesta, motivo: c.motivo, estado: c.estado, categoria: c.categoria,
+      original: c.original ? { tipo: c.original.tipo, hora: c.original.hora } : null, comentario: c.decision?.comentario ?? null,
+      justificada: c.decision?.justificada ?? false,
+    })),
+  };
+}
+
+/**
+ * El trabajador pide una aclaración de un registro suyo (reemplaza) o de uno que faltó (tipo y fecha), dentro del
+ * plazo de `dias` días. La usan Mi checador y «Mis registros» de la tablet. Devuelve { id } o { status, error }.
+ */
+export async function pedirAclaracion(db, empresa, emp, { reemplaza = null, tipo, fecha, hora_local, motivo, categoria }, { dias, solicitadoPor, origen }) {
+  const z = empresa.zona_horaria;
+  const hl = normalizarHora(hora_local);
+  if (hl == null) return { status: 400, error: 'Indica la hora correcta' };
+  let dia = fecha;
+  let tipoFinal = tipo;
+  if (reemplaza) {
+    const { rows: [orig] } = await db.query(
+      `SELECT id, hora, datos FROM bitacora WHERE id = $1 AND empresa_id = $2 AND empleado_id = $3 AND clase IN ('checada', 'correccion_aprobada')`,
+      [Number(reemplaza), empresa.id, emp.id],
+    );
+    if (!orig) return { status: 404, error: 'Registro no encontrado' };
+    dia = fechaLocal(orig.hora, z);
+    tipoFinal = orig.datos.tipo;
+  }
+  const hoy = fechaLocal(new Date(), z);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dia)) || dia > hoy || dia < sumarDias(hoy, -(dias - 1))) {
+    return { status: 400, error: `Solo puedes pedir revisión de los últimos ${dias} días. Para algo anterior, habla con RH.` };
+  }
+  return solicitarCorreccion(db, empresa.id, {
+    empleadoId: emp.id, reemplaza, tipo: tipoFinal, hora: instanteLocal(dia, hl, z), motivo, solicitadoPor, origen, categoria,
+  });
 }

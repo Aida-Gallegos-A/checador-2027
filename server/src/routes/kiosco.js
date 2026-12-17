@@ -6,12 +6,12 @@ import { hashToken, indicePin } from '../lib/seguridad.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { convenioDe, firmarConvenio, firmarSemana, objetarSemana, pendientesDe, resumenDe, resumenVigente } from '../lib/firmar.js';
 import { avisoPrivacidad } from '../documentos/convenio.js';
-import { guardarNip } from '../lib/enlaces.js';
+import { guardarNip, usarNipTablet } from '../lib/enlaces.js';
 import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js';
 import {
-  instanteLocal, obtenerEmpresa, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
+  instanteLocal, obtenerEmpresa, pedirAclaracion, registrosParaTrabajador, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
 } from '../servicios.js';
-import { marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
+import { diasAclaracion, marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
 
 const DESFASE_MAX_MS = 5 * 60 * 1000;
 const INTENTOS_MAX = 10;
@@ -239,6 +239,41 @@ export function rutasKiosco(db) {
       datos: { convenio_id: c.id, version: c.datos.version, hash_documentos: c.datos.hash_documentos, motivo: motivo.slice(0, 2000), canal: 'tablet', centro_id: req.centro.id },
     }));
     res.status(201).json({ estado: 'rechazado', evento: evento.id });
+  });
+
+  // ---------- «Mis registros» en la tablet (lineamientos de la STPS) ----------
+  // El trabajador consulta sus registros del plazo de aclaración (al menos 15 días) y pide aclaraciones.
+  // Pide el PIN y además el NIP de firma en cada paso: la tablet es compartida y no guarda sesión.
+  async function conNip(req, res) {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return null;
+    const v = await usarNipTablet(db, req.centro.empresa_id, emp.id, req.body?.nip, { centro_id: req.centro.id, centro: req.centro.nombre });
+    if (v.error) {
+      res.status(v.status).json({ error: v.error, ...(v.sin_nip ? { sin_nip: true } : {}), ...(v.intentos_restantes ? { intentos_restantes: v.intentos_restantes } : {}) });
+      return null;
+    }
+    return emp;
+  }
+
+  r.post('/mis-registros', async (req, res) => {
+    const emp = await conNip(req, res);
+    if (!emp) return;
+    const empresa = await obtenerEmpresa(db, req.centro.empresa_id);
+    const dias = diasAclaracion(empresa);
+    await nota(req, emp, { asunto: 'registros_consultados', dias });
+    res.json({ empleado: { nombre: emp.nombre }, ...await registrosParaTrabajador(db, empresa, emp.id, dias) });
+  });
+
+  r.post('/mis-registros/aclaracion', async (req, res) => {
+    const emp = await conNip(req, res);
+    if (!emp) return;
+    const empresa = await obtenerEmpresa(db, req.centro.empresa_id);
+    const { reemplaza, tipo, fecha, hora_local, motivo, categoria } = req.body ?? {};
+    const r2 = await pedirAclaracion(db, empresa, emp, { reemplaza, tipo, fecha, hora_local, motivo, categoria }, {
+      dias: diasAclaracion(empresa), solicitadoPor: `${emp.nombre} (desde Mis registros en la tablet ${req.centro.nombre})`, origen: 'kiosco',
+    });
+    if (r2.error) return res.status(r2.status).json({ error: r2.error });
+    res.status(201).json({ id: r2.id, estado: 'pendiente' });
   });
 
   // Justo después de checar, el trabajador puede pedir que RH revise la hora (p. ej. el PIN no entró a la primera).

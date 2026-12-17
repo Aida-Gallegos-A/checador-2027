@@ -90,6 +90,9 @@ export const kiosco = {
   firmarConvenio: (pin, convenio_id, aceptados, foto) => pedirK('/kiosco/convenio/firmar', { pin, convenio_id, aceptados, foto }),
   dudasConvenio: (pin, convenio_id, motivo) => pedirK('/kiosco/convenio/dudas', { pin, convenio_id, motivo }),
   nip: (pin, nip) => pedirK('/kiosco/nip', { pin, nip }),
+  // «Mis registros»: PIN y NIP de firma en cada llamada (la tablet no guarda sesión).
+  misRegistros: (pin, nip) => pedirK('/kiosco/mis-registros', { pin, nip }),
+  aclaracion: (pin, nip, datos) => pedirK('/kiosco/mis-registros/aclaracion', { pin, nip, ...datos }),
 };
 function pedirK(ruta, body) { return pedir('POST', ruta, { body, headers: { 'x-kiosco-token': tokens.kiosco() } }); }
 

@@ -220,3 +220,32 @@ export async function nipDesdeApp(db, t, { actual, nuevo }) {
   }
   return guardarNip(db, { id: t.id, empresa_id: t.empresa_id }, nuevo, { canal: 'app', dispositivo_id: t.dispositivo_id });
 }
+
+// ---------- NIP en la tablet («Mis registros») ----------
+
+/**
+ * En la tablet, además del PIN, «Mis registros» pide el NIP de firma: el PIN lo puede ver quien esté atrás.
+ * 5 NIP incorrectos seguidos bloquean al trabajador 15 min en las tablets de su empresa; queda en la bitácora.
+ */
+export async function usarNipTablet(db, empresaId, empleadoId, nip, contexto = {}) {
+  const { rows: [e] } = await db.query(
+    `SELECT nip_hash, nip_sal, nip_fallos_tablet, nip_bloqueado_tablet_hasta FROM empleados WHERE id = $1 AND empresa_id = $2`,
+    [empleadoId, empresaId],
+  );
+  if (!e) return error(404, 'No encontrado');
+  if (e.nip_bloqueado_tablet_hasta && new Date(e.nip_bloqueado_tablet_hasta) > new Date()) {
+    return error(429, `Demasiados NIP incorrectos. Espera ${Math.ceil((new Date(e.nip_bloqueado_tablet_hasta) - new Date()) / 60000)} min.`);
+  }
+  if (!e.nip_hash) return error(409, 'Aún no tienes NIP de firma. Créalo en esta tablet con tu PIN.', { sin_nip: true });
+  if (nipCorrecto(e, nip)) {
+    if (e.nip_fallos_tablet) await db.query(`UPDATE empleados SET nip_fallos_tablet = 0 WHERE id = $1`, [empleadoId]);
+    return { ok: true };
+  }
+  const { rows: [f] } = await db.query(`UPDATE empleados SET nip_fallos_tablet = nip_fallos_tablet + 1 WHERE id = $1 RETURNING nip_fallos_tablet`, [empleadoId]);
+  if (f.nip_fallos_tablet >= FALLOS_PARA_BLOQUEO) {
+    await db.query(`UPDATE empleados SET nip_fallos_tablet = 0, nip_bloqueado_tablet_hasta = now() + make_interval(mins => $2) WHERE id = $1`, [empleadoId, MINUTOS_BLOQUEO]);
+    await nota(db, empresaId, empleadoId, { asunto: 'nip_bloqueado', canal: 'tablet', minutos: MINUTOS_BLOQUEO, ...contexto });
+    return error(429, `Demasiados NIP incorrectos. Espera ${MINUTOS_BLOQUEO} min.`);
+  }
+  return error(403, 'NIP incorrecto', { intentos_restantes: FALLOS_PARA_BLOQUEO - f.nip_fallos_tablet });
+}

@@ -23,6 +23,7 @@ export default function Empresa({ onCambio, onAviso }) {
         nombre: d.nombre, rfc: d.rfc ?? '', registro_patronal: d.registro_patronal ?? '', regimen_fiscal: d.regimen_fiscal ?? '', codigo_postal: d.codigo_postal ?? '',
         regimen_capital: d.regimen_capital ?? '', correo_facturacion: d.correo_facturacion ?? '', domicilio: d.domicilio ?? '', correo_privacidad: d.correo_privacidad ?? '',
         tolerancia_retardo_min: Number(d.tolerancia_retardo_min), firma_en_tablet: d.firma_en_tablet ?? 'salida',
+        dias_aclaracion: Number(d.dias_aclaracion ?? 15),
       });
       setD({ ...d, ...guardada });
       onCambio();
@@ -69,6 +70,10 @@ export default function Empresa({ onCambio, onAviso }) {
         <label>Tolerancia de retardo (minutos)
           <input type="number" min={0} max={120} required value={d.tolerancia_retardo_min ?? 15} onChange={set('tolerancia_retardo_min')} />
           <small className="tenue">Llegar dentro de este margen después de la hora de entrada no cuenta como retardo. Pasándolo, el retardo se cuenta desde la hora de entrada.</small>
+        </label>
+        <label>Días para que el trabajador pida aclaraciones
+          <input type="number" min={15} max={60} required value={d.dias_aclaracion ?? 15} onChange={set('dias_aclaracion')} />
+          <small className="tenue">Los lineamientos de la STPS piden al menos 15 días: puedes dar más (hasta 60), nunca menos. Es lo que el trabajador ve en «Mis registros» de la tablet y de Mi checador.</small>
         </label>
         <label>En la tablet, avisar lo que falta por firmar
           <select value={d.firma_en_tablet ?? 'salida'} onChange={set('firma_en_tablet')}>

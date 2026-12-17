@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
 import KioscoFirma from './KioscoFirma.jsx';
+import KioscoRegistros from '../components/KioscoRegistros.jsx';
 import { ErrorApi, fechaCorta, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
 
 const INACTIVIDAD_MS = 20_000;
@@ -38,9 +39,12 @@ export default function Kiosco() {
   const [desfase, setDesfase] = useState(0);
   const [ahora, setAhora] = useState(Date.now());
   const [firma, setFirma] = useState(null); // pendientes por firmar en la tablet
+  const [nip, setNip] = useState('');
+  const [registros, setRegistros] = useState(null); // «Mis registros» abiertos con PIN y NIP
 
   const reiniciar = useCallback(() => {
     setPaso('tipo'); setTipo(null); setPin(''); setEmpleado(null); setAviso(null); setError(null); setResultado(null); setFirma(null);
+    setNip(''); setRegistros(null);
   }, []);
 
   // Reloj con la hora del servidor (la tablet puede estar mal; el registro usa la del servidor).
@@ -57,10 +61,10 @@ export default function Kiosco() {
 
   // Si alguien deja el kiosco a medias, vuelve al inicio.
   useEffect(() => {
-    if (paso !== 'pin' && !(paso === 'camara' && empleado && !empleado.foto)) return;
+    if (paso !== 'pin' && paso !== 'nip' && !(paso === 'camara' && empleado && !empleado.foto)) return;
     const t = setTimeout(reiniciar, INACTIVIDAD_MS);
     return () => clearTimeout(t);
-  }, [paso, pin, empleado, reiniciar]);
+  }, [paso, pin, nip, empleado, reiniciar]);
 
   useEffect(() => {
     if (paso !== 'listo' && paso !== 'revision_enviada') return;
@@ -82,9 +86,31 @@ export default function Kiosco() {
     }
   }
 
+  // «Mis registros»: con el PIN pide además el NIP de firma (6 dígitos).
+  async function abrirRegistros(valorNip) {
+    setError(null);
+    try {
+      setRegistros(await kiosco.misRegistros(pin, valorNip));
+      setPaso('registros');
+    } catch (e) {
+      setNip('');
+      if (e instanceof ErrorApi && e.status === 404) { setPin(''); setPaso('pin'); setError('PIN no encontrado. Intenta de nuevo.'); return; }
+      if (e instanceof ErrorApi && e.status === 409) { setError('Aún no tienes NIP de firma. Créalo en «Tengo algo por firmar» con tu PIN.'); return; }
+      setError(e.datos?.intentos_restantes ? `NIP incorrecto. Te quedan ${e.datos.intentos_restantes} intentos.` : e.message);
+    }
+  }
+
+  function teclearNip(d) {
+    if (nip.length >= 6) return;
+    const nuevo = nip + d;
+    setNip(nuevo);
+    if (nuevo.length === 6) abrirRegistros(nuevo);
+  }
+
   async function identificar(valor) {
     setError(null);
     if (tipo === 'firmar') return abrirFirma(valor);
+    if (tipo === 'registros') { setPaso('nip'); return; }
     try {
       const r = await kiosco.identificar(valor);
       if (r.no_registra) { setPin(''); setError(r.no_registra); return; }
@@ -139,7 +165,12 @@ export default function Kiosco() {
               </button>
             ))}
           </div>
-          {info && <button className="boton-secundario boton-grande kiosco-firmar" onClick={() => { setTipo('firmar'); setPaso('pin'); setError(null); }}>Tengo algo por firmar</button>}
+          {info && (
+            <div className="kiosco-extras">
+              <button className="boton-secundario boton-grande kiosco-firmar" onClick={() => { setTipo('firmar'); setPaso('pin'); setError(null); }}>Tengo algo por firmar</button>
+              <button className="boton-secundario boton-grande kiosco-mis-registros" onClick={() => { setTipo('registros'); setPaso('pin'); setError(null); }}>Mis registros</button>
+            </div>
+          )}
           {info && <AvisoEmpresa empresa={`${info.empresa}${info.domicilio ? `, ${info.domicilio},` : ''}`} cargar={kiosco.aviso}
             resumen="Al registrar se toma tu fotografía, sin reconocimiento facial, junto con tu nombre y hora, para llevar el control de tu jornada." />}
         </section>
@@ -147,7 +178,7 @@ export default function Kiosco() {
 
       {paso === 'pin' && (
         <section className="kiosco-centro">
-          <p className="sobretitulo">{tipo === 'firmar' ? 'Firmar pendientes' : TIPOS[tipo]}</p>
+          <p className="sobretitulo">{tipo === 'firmar' ? 'Firmar pendientes' : tipo === 'registros' ? 'Mis registros' : TIPOS[tipo]}</p>
           <h1>Teclea tu PIN</h1>
           <div className="pin-puntos" aria-label={`${pin.length} dígitos`}>
             {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? 'lleno' : ''} />)}
@@ -161,6 +192,26 @@ export default function Kiosco() {
           </div>
         </section>
       )}
+
+      {paso === 'nip' && (
+        <section className="kiosco-centro">
+          <p className="sobretitulo">Mis registros</p>
+          <h1>Teclea tu NIP de firma</h1>
+          <p className="tenue">Son los 6 números que usas para firmar tu semana. Así nadie más ve tus registros.</p>
+          <div className="pin-puntos" aria-label={`${nip.length} dígitos`}>
+            {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={i < nip.length ? 'lleno' : ''} />)}
+          </div>
+          {error && <p className="kiosco-error">{error}</p>}
+          <div className="teclado">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button key={d} onClick={() => teclearNip(d)}>{d}</button>)}
+            <button className="tecla-sec" onClick={reiniciar}>Cancelar</button>
+            <button onClick={() => teclearNip('0')}>0</button>
+            <button className="tecla-sec" onClick={() => setNip(nip.slice(0, -1))}>Borrar</button>
+          </div>
+        </section>
+      )}
+
+      {paso === 'registros' && registros && <KioscoRegistros pin={pin} nip={nip} datos={registros} alSalir={reiniciar} />}
 
       {paso === 'camara' && (
         <section className="kiosco-centro">

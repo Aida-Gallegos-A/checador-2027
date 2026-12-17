@@ -409,8 +409,8 @@ test('retardos con tolerancia y revisión pedida por el propio trabajador (kiosc
   const ayer = fechaMX(new Date(Date.now() - 86400000));
   const c2 = await api('POST', '/yo/correccion', YO, { tipo: 'salida', fecha: ayer, hora_local: '18:00', motivo: 'Olvidé checar mi salida' });
   assert.equal(c2.status, 201);
-  const hace10 = fechaMX(new Date(Date.now() - 10 * 86400000));
-  assert.equal((await api('POST', '/yo/correccion', YO, { tipo: 'salida', fecha: hace10, hora_local: '18:00', motivo: 'x' })).status, 400, 'solo 7 días');
+  const hace20 = fechaMX(new Date(Date.now() - 20 * 86400000));
+  assert.equal((await api('POST', '/yo/correccion', YO, { tipo: 'salida', fecha: hace20, hora_local: '18:00', motivo: 'x' })).status, 400, 'solo dentro del plazo de 15 días');
   assert.equal((await api('POST', '/yo/correccion', YO, { reemplaza: deJuan.id, hora_local: '09:00', motivo: 'x' })).status, 404, 'no puede tocar registros de otros');
   assert.equal((await api('GET', '/rh/correcciones?estado=pendiente', RH)).body.find((c) => c.id === c2.body.id).origen, 'mi_checador');
 

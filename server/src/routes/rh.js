@@ -11,7 +11,7 @@ import { leerFiscales } from '../lib/fiscal.js';
 import { ERROR_REGISTRO_PATRONAL, errorCurp, normalizarCurp, normalizarRegistroPatronal } from '../lib/identidad.js';
 import { MOTIVOS_EXENCION } from '../lib/tamano.js';
 import { categoriaCorreccion } from '../lib/incidencias.js';
-import { tamanoEmpresa } from '../cumplimiento.js';
+import { conAntiguedad, DIAS_HABILES_ALERTA, diasAclaracion, errorDiasAclaracion, tamanoEmpresa } from '../cumplimiento.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
@@ -192,6 +192,10 @@ export function rutasRh(db) {
     }));
 
     const alertas = [
+      ...pendientes.map((c) => conAntiguedad(c, req.empresa.zona_horaria, hoy)).filter((c) => c.atrasada).map((c) => ({
+        nivel: 'alta', codigo: 'aclaracion_atrasada', empleado_id: c.empleado_id,
+        mensaje: `${c.empleado} pidió una aclaración hace ${c.dias_habiles} días hábiles y sigue sin respuesta (máximo recomendado: ${DIAS_HABILES_ALERTA})`,
+      })),
       ...(await alertasEnlaces(db, req.empresa.id)),
       ...filas.flatMap((f) => f.alertas.map((a) => ({ ...a, empleado_id: f.empleado.id }))),
       ...filas.flatMap((f) => alertasNom037(f.empleado, f.remoto)),
@@ -490,7 +494,7 @@ export function rutasRh(db) {
     } = req.empresa;
     res.json({
       id, nombre, rfc, registro_patronal, regimen_fiscal, codigo_postal, regimen_capital, correo_facturacion, domicilio, correo_privacidad, zona_horaria, plan, prueba_hasta,
-      tolerancia_retardo_min, firma_en_tablet, cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa),
+      tolerancia_retardo_min, firma_en_tablet, dias_aclaracion: diasAclaracion(req.empresa), cuenta: req.cuenta, cupo: await cupoEmpleados(db, req.empresa),
     });
   });
 
@@ -678,6 +682,9 @@ export function rutasRh(db) {
     if (b.firma_en_tablet !== undefined && !['salida', 'entrada', 'ambos'].includes(b.firma_en_tablet)) return res.status(400).json({ error: 'Opción de firma en tablet inválida' });
     const tolerancia = b.tolerancia_retardo_min !== undefined ? Number(b.tolerancia_retardo_min) : req.empresa.tolerancia_retardo_min;
     if (!Number.isInteger(tolerancia) || tolerancia < 0 || tolerancia > 120) return res.status(400).json({ error: 'La tolerancia debe ser de 0 a 120 minutos' });
+    const plazo = b.dias_aclaracion !== undefined ? Number(b.dias_aclaracion) : diasAclaracion(req.empresa);
+    const errorPlazo = errorDiasAclaracion(plazo);
+    if (errorPlazo) return res.status(400).json({ error: errorPlazo });
     const nuevo = {
       nombre: b.nombre !== undefined ? limpio(b.nombre) : req.empresa.nombre,
       ...fiscal.datos,
@@ -686,14 +693,15 @@ export function rutasRh(db) {
       correo_privacidad: b.correo_privacidad !== undefined ? limpio(b.correo_privacidad) : req.empresa.correo_privacidad,
       tolerancia_retardo_min: tolerancia,
       firma_en_tablet: b.firma_en_tablet ?? req.empresa.firma_en_tablet,
+      dias_aclaracion: plazo,
     };
     const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== req.empresa[k]).map(([k, v]) => [k, { antes: req.empresa[k], despues: v }]));
     if (Object.keys(cambios).length) {
       await db.transaction(async (tx) => {
         await tx.query(`UPDATE empresas SET nombre = $2, rfc = $3, domicilio = $4, correo_privacidad = $5, tolerancia_retardo_min = $6, firma_en_tablet = $7,
-                          regimen_fiscal = $8, codigo_postal = $9, regimen_capital = $10, correo_facturacion = $11, registro_patronal = $12 WHERE id = $1`,
+                          regimen_fiscal = $8, codigo_postal = $9, regimen_capital = $10, correo_facturacion = $11, registro_patronal = $12, dias_aclaracion = $13 WHERE id = $1`,
           [req.empresa.id, nuevo.nombre, nuevo.rfc, nuevo.domicilio, nuevo.correo_privacidad, nuevo.tolerancia_retardo_min, nuevo.firma_en_tablet,
-            nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion, nuevo.registro_patronal]);
+            nuevo.regimen_fiscal, nuevo.codigo_postal, nuevo.regimen_capital, nuevo.correo_facturacion, nuevo.registro_patronal, nuevo.dias_aclaracion]);
         await agregarEvento(tx, { empresa_id: req.empresa.id, clase: 'nota', datos: { asunto: 'cambio_empresa', cambios, registrado_por: limpio(b.registrado_por) ?? 'RH' } });
       });
     }
@@ -887,7 +895,8 @@ export function rutasRh(db) {
   // ---------- Correcciones ----------
   r.get('/correcciones', async (req, res) => {
     const estado = ['pendiente', 'aprobada', 'rechazada'].includes(req.query.estado) ? req.query.estado : undefined;
-    res.json(await listarCorrecciones(db, req.empresa.id, estado));
+    // Las pendientes llevan cuántos días hábiles tienen sin respuesta (alerta a los 5).
+    res.json((await listarCorrecciones(db, req.empresa.id, estado)).map((c) => conAntiguedad(c, req.empresa.zona_horaria)));
   });
 
   // Solicitar: agregar una checada que faltó o reemplazar una existente. El original nunca se toca.

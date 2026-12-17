@@ -136,3 +136,16 @@ export function diasGanados(ingreso, fecha) {
   for (let n = 1; n <= aniosCumplidos(ingreso, fecha); n++) total += diasPorAnio(n);
   return total;
 }
+
+/**
+ * Días hábiles (lunes a viernes, sin festivos) que pasaron después de `desde` y hasta `hasta`, incluida.
+ * Para medir cuánto lleva una aclaración sin respuesta.
+ */
+export function diasHabilesEntre(desde, hasta) {
+  let n = 0;
+  for (let d = sumarDias(desde, 1); d <= hasta; d = sumarDias(d, 1)) {
+    const dow = diaDeSemana(d);
+    if (dow !== 0 && dow !== 6 && !festivo(d)) n++;
+  }
+  return n;
+}

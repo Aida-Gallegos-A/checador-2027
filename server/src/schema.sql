@@ -405,3 +405,11 @@ ALTER TABLE empleados ADD COLUMN IF NOT EXISTS exento boolean NOT NULL DEFAULT f
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS motivo_exencion text;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS detalle_exencion text;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS registro_voluntario boolean NOT NULL DEFAULT true;
+
+-- Lineamientos STPS, fase 4: plazo para que el trabajador pida aclaraciones (mínimo 15 días; la empresa solo puede
+-- ampliarlo) y bloqueo del NIP en la tablet al consultar «Mis registros».
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS dias_aclaracion int NOT NULL DEFAULT 15;
+ALTER TABLE empresas DROP CONSTRAINT IF EXISTS empresas_dias_aclaracion_check;
+ALTER TABLE empresas ADD CONSTRAINT empresas_dias_aclaracion_check CHECK (dias_aclaracion BETWEEN 15 AND 60);
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS nip_fallos_tablet int NOT NULL DEFAULT 0;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS nip_bloqueado_tablet_hasta timestamptz;

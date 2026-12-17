@@ -513,6 +513,11 @@ function Correcciones({ version, onCambio, onAviso }) {
             <header>
               <strong>{c.empleado}</strong> <span className="tenue">· pidió {c.solicitado_por}, {fechaHora(c.solicitada_en)}</span>
               <span className="chip">{CATEGORIAS_CORRECCION[c.categoria] ?? c.categoria}</span>
+              {c.dias_habiles !== undefined && (
+                <span className={`chip ${c.atrasada ? 'chip-alerta' : ''}`}>
+                  {c.dias_habiles === 0 ? 'Recién pedida' : `${c.dias_habiles} ${c.dias_habiles === 1 ? 'día hábil' : 'días hábiles'} sin respuesta`}{c.atrasada ? ' · atiéndela' : ''}
+                </span>
+              )}
               {c.origen !== 'rh' && <span className="chip chip-info">La pidió el trabajador desde {c.origen === 'kiosco' ? 'el kiosco' : 'Mi checador'}</span>}
             </header>
             <div className="comparar">

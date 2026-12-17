@@ -2,7 +2,7 @@
 // El dispositivo se vincula una vez con un código por WhatsApp; después se identifica con un token
 // que solo se guarda como hash. A distancia se registra IP y dispositivo, nunca la ubicación
 // del domicilio. Solo en modalidad de campo se toman selfie y GPS, únicamente al momento de registrar.
-import { marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
+import { diasAclaracion, marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, sha256 } from '../lib/cadena.js';
@@ -22,11 +22,10 @@ import { clavePublica, pushConfigurado, suscripcionValida } from '../lib/push.js
 import { guardarFoto } from '../lib/almacen.js';
 import { evaluarUbicacion, horaDeEnvio, ID_CLIENTE, normalizarGps } from '../lib/campo.js';
 import {
-  instanteLocal, listarCorrecciones, obtenerEmpresa, secuenciaValida, semanasDeEmpleados, sitiosDeEmpleado, solicitarCorreccion,
+  instanteLocal, listarCorrecciones, obtenerEmpresa, pedirAclaracion, registrosParaTrabajador, secuenciaValida, semanasDeEmpleados, sitiosDeEmpleado, solicitarCorreccion,
   tieneConvenioFirmado, TIPOS_CHECADA, tiposPermitidos, ultimaChecada, ultimaChecadaAntes, visitaAbierta,
 } from '../servicios.js';
 
-const DIAS_REVISION = 7;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 const MODALIDADES_REMOTAS = ['home_office', 'hibrido'];
@@ -394,60 +393,17 @@ export function rutasYo(db) {
   r.get('/aviso', (req, res) => res.json({ texto: avisoPrivacidad(req.empresa, req.trabajador.modalidad) }));
 
   // ---------- Mis registros y revisiones ----------
-  // Los últimos 7 días: lo que cuenta (con correcciones aplicadas) y las revisiones que el trabajador pidió.
+  // Los días del plazo de aclaración (al menos 15): lo que cuenta (con correcciones aplicadas), sus incidencias y las
+  // aclaraciones que el trabajador pidió.
   r.get('/registros', async (req, res) => {
-    const t = req.trabajador;
-    const z = req.empresa.zona_horaria;
-    const hoy = fechaLocal(new Date(), z);
-    const desde = sumarDias(hoy, -(DIAS_REVISION - 1));
-    const { rows } = await db.query(
-      `SELECT id, clase, hora, datos FROM bitacora
-        WHERE empresa_id = $1 AND empleado_id = $2 AND clase IN ('checada', 'correccion_aprobada') AND hora >= $3
-        ORDER BY hora, id`,
-      [t.empresa_id, t.id, inicioDelDiaLocal(desde, z)],
-    );
-    const reemplazadas = new Set(rows.filter((e) => e.clase === 'correccion_aprobada' && e.datos.reemplaza).map((e) => e.datos.reemplaza));
-    const correcciones = (await listarCorrecciones(db, t.empresa_id)).filter((c) => c.empleado_id === t.id && new Date(c.solicitada_en) >= inicioDelDiaLocal(desde, z));
-    const pendientePor = new Map(correcciones.filter((c) => c.estado === 'pendiente' && c.original).map((c) => [c.original.id, c]));
-    res.json({
-      desde, hoy, dias: DIAS_REVISION,
-      registros: rows.filter((e) => !reemplazadas.has(e.id)).map((e) => ({
-        id: e.id, tipo: e.datos.tipo, hora: e.hora, fecha: fechaLocal(e.hora, z), lugar: lugarDe(e),
-        corregido: e.clase === 'correccion_aprobada', revision_pendiente: pendientePor.has(e.id),
-      })),
-      revisiones: correcciones.map((c) => ({
-        id: c.id, tipo: c.tipo, hora_propuesta: c.hora_propuesta, motivo: c.motivo, estado: c.estado,
-        original: c.original ? { tipo: c.original.tipo, hora: c.original.hora } : null, comentario: c.decision?.comentario ?? null,
-        justificada: c.decision?.justificada ?? false,
-      })),
-    });
+    res.json(await registrosParaTrabajador(db, req.empresa, req.trabajador.id, diasAclaracion(req.empresa)));
   });
 
   // Pide a RH revisar un registro (hora equivocada) o agregar uno que faltó. Queda pendiente hasta que RH decida.
   r.post('/correccion', async (req, res) => {
     const t = req.trabajador;
-    const z = req.empresa.zona_horaria;
-    const { reemplaza = null, tipo, fecha, hora_local, motivo } = req.body ?? {};
-    const hl = normalizarHora(hora_local);
-    if (hl == null) return res.status(400).json({ error: 'Indica la hora correcta' });
-    let dia = fecha;
-    let tipoFinal = tipo;
-    if (reemplaza) {
-      const { rows: [orig] } = await db.query(
-        `SELECT id, hora, datos FROM bitacora WHERE id = $1 AND empresa_id = $2 AND empleado_id = $3 AND clase IN ('checada', 'correccion_aprobada')`,
-        [Number(reemplaza), t.empresa_id, t.id],
-      );
-      if (!orig) return res.status(404).json({ error: 'Registro no encontrado' });
-      dia = fechaLocal(orig.hora, z);
-      tipoFinal = orig.datos.tipo;
-    }
-    const hoy = fechaLocal(new Date(), z);
-    if (!FECHA.test(String(dia)) || dia > hoy || dia < sumarDias(hoy, -(DIAS_REVISION - 1))) {
-      return res.status(400).json({ error: `Solo puedes pedir revisión de los últimos ${DIAS_REVISION} días. Para algo anterior, habla con RH.` });
-    }
-    const r2 = await solicitarCorreccion(db, t.empresa_id, {
-      empleadoId: t.id, reemplaza, tipo: tipoFinal, hora: instanteLocal(dia, hl, z), motivo,
-      solicitadoPor: `${t.nombre} (desde Mi checador)`, origen: 'mi_checador',
+    const r2 = await pedirAclaracion(db, req.empresa, t, req.body ?? {}, {
+      dias: diasAclaracion(req.empresa), solicitadoPor: `${t.nombre} (desde Mi checador)`, origen: 'mi_checador',
     });
     if (r2.error) return res.status(r2.status).json({ error: r2.error });
     res.status(201).json({ id: r2.id, estado: 'pendiente' });

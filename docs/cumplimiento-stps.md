@@ -6,7 +6,7 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 3 (catálogo de incidencias).
+Última actualización: fase 4 (aclaraciones y «Mis registros»).
 
 ## Calendario, tamaño y exentos
 
@@ -60,8 +60,8 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 
 | Requisito | Estado | Pendiente |
 |---|---|---|
-| Consultar sus registros | Parcial | Fase 4 |
-| Pedir aclaración dentro de 15 días | No cumple: hoy son 7 días en Mi checador y 15 minutos en la tablet | Fase 4 |
+| Consultar sus registros | Cumple | «Mis registros» en Mi checador y en la tablet (con PIN y NIP de firma; se cierra tras 1 minuto sin uso). Muestra registros, incidencias y aclaraciones del plazo. La consulta en la tablet queda en la bitácora (`registros_consultados`) | Exportación propia del trabajador (fase 5) |
+| Pedir aclaración dentro de 15 días | Cumple | Plazo `empresas.dias_aclaracion`: 15 por omisión, la empresa lo puede ampliar hasta 60 y nunca bajar de 15 (cambio en la bitácora). Mi checador y «Mis registros» de la tablet lo aplican. RH ve cuántos días hábiles lleva cada aclaración pendiente y una alerta a los 5. 5 NIP incorrectos en la tablet bloquean «Mis registros» 15 minutos (queda en la bitácora) | — |
 | Capacitación | No cumple | Fase 7 |
 | Contratos ajustados | No cumple | Fase 7 |
 | Esquema híbrido | Cumple | — |
@@ -76,4 +76,6 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 - **«Mis registros» en la tablet.** Pide el PIN y además el NIP de firma (fase 4).
 - **Exentos.** Siguen contando para el tamaño de la empresa. La exención es solo del registro electrónico: si registran, sus horas cuentan igual.
 - **Incapacidades viejas con motivo libre.** No se pueden editar (la bitácora no se toca), así que el motivo se oculta en todo lo que se muestra o se imprime.
+- **Aclaraciones atrasadas.** Cuentan las solicitudes de corrección pendientes; los días hábiles son de lunes a viernes sin festivos de la LFT. Las objeciones a la semana firmada se siguen viendo en «Firmas semanales».
+- **Revisión rápida en la tablet.** La de los 15 minutos después de checar se conserva; «Mis registros» es el camino para todo el plazo.
 - **Eventos nuevos.** Entran a la bitácora como `nota` con su asunto. No se toca la restricción de tipos de evento y las migraciones son solo aditivas.

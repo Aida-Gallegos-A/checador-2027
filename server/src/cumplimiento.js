@@ -1,5 +1,6 @@
 // Cumplimiento de los lineamientos de la STPS: tamaño de la empresa, su fecha de obligatoriedad y trabajadores exentos.
 import { fechaLocal } from './lib/jornada.js';
+import { diasHabilesEntre } from './lib/incidencias.js';
 import { CATEGORIAS, situacion } from './lib/tamano.js';
 
 /**
@@ -56,3 +57,27 @@ export const noRegistra = (e) => Boolean(e.exento && !e.registro_voluntario);
 export const NO_REGISTRA = 'Estás exento del registro electrónico de jornada y tu empresa no lo lleva para ti. Si crees que es un error, habla con Recursos Humanos.';
 /** En la checada de un exento queda la marca de registro voluntario (así sale en reportes y expediente). */
 export const marcaVoluntario = (e) => (e.exento ? { voluntario: true } : {});
+
+// ---------- Aclaraciones (lineamientos de la STPS) ----------
+
+/** El trabajador tiene al menos 15 días para pedir una aclaración; la empresa puede ampliarlo hasta 60, nunca reducirlo. */
+export const DIAS_ACLARACION_MIN = 15;
+export const DIAS_ACLARACION_MAX = 60;
+/** Días hábiles sin respuesta tras los que RH recibe una alerta. */
+export const DIAS_HABILES_ALERTA = 5;
+
+export const diasAclaracion = (empresa) => Math.min(DIAS_ACLARACION_MAX, Math.max(DIAS_ACLARACION_MIN, Number(empresa?.dias_aclaracion) || DIAS_ACLARACION_MIN));
+
+/** Error si el plazo no es un entero de 15 a 60; null si sirve. */
+export function errorDiasAclaracion(v) {
+  return Number.isInteger(v) && v >= DIAS_ACLARACION_MIN && v <= DIAS_ACLARACION_MAX
+    ? null
+    : `El plazo para pedir aclaraciones va de ${DIAS_ACLARACION_MIN} a ${DIAS_ACLARACION_MAX} días: los lineamientos piden al menos ${DIAS_ACLARACION_MIN}`;
+}
+
+/** Aclaración pendiente con su antigüedad en días hábiles y si ya pasó de 5 sin respuesta. */
+export function conAntiguedad(c, zona, hoy = fechaLocal(new Date(), zona)) {
+  if (c.estado !== 'pendiente') return c;
+  const dias = diasHabilesEntre(fechaLocal(c.solicitada_en, zona), hoy);
+  return { ...c, dias_habiles: dias, atrasada: dias > DIAS_HABILES_ALERTA };
+}
