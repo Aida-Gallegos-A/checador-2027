@@ -27,7 +27,7 @@ export default function CuentaCliente({ empresa: e, onCerrar, onListo }) {
   const c = e.cuenta;
   const desde = c.pagado_hasta && c.pagado_hasta > hoy() ? c.pagado_hasta : hoy();
   const [pago, setPago] = useState({ pagado_hasta: masMeses(desde, 1), monto: '', referencia: '' });
-  const [dias, setDias] = useState(30);
+  const [dias, setDias] = useState(0);
   const [motivo, setMotivo] = useState(e.retencion_legal ?? '');
   const [baja, setBaja] = useState({ nombre: '', contrasena: '' });
   const [error, setError] = useState(null);
@@ -67,12 +67,14 @@ export default function CuentaCliente({ empresa: e, onCerrar, onListo }) {
 
         <h3>Cerrar la cuenta</h3>
         {!c.eliminar_desde ? (
-          <form className="formulario" onSubmit={(x) => { x.preventDefault(); if (confirm(`${e.nombre} dejará de registrar hoy y podrá descargar sus datos durante ${dias} días. ¿Iniciar el cierre?`)) hacer(() => plataforma.cierre(e.id, { dias: Number(dias) }), `${e.nombre}: cierre iniciado.`); }}>
-            <label>Días para descargar sus datos<input type="number" min={0} max={365} required value={dias} onChange={(x) => setDias(x.target.value)} /></label>
+          <form className="formulario" onSubmit={(x) => { x.preventDefault(); if (confirm(`${e.nombre} dejará de registrar hoy. Si tiene registros, todo se conserva al menos un año (solo consulta y descarga) y no se podrá eliminar antes. ¿Iniciar el cierre?`)) hacer(() => plataforma.cierre(e.id, { dias: Number(dias) }), `${e.nombre}: cierre iniciado.`); }}>
+            <p className="tenue">Lineamientos de la STPS: con registros de jornada, todo se conserva al menos un año desde hoy, o desde la última baja si es posterior. Sin registros se puede eliminar en los días que indiques.</p>
+            <label>Días mínimos antes de poder eliminar (si el año de conservación es mayor, manda el año)<input type="number" min={0} max={3650} required value={dias} onChange={(x) => setDias(x.target.value)} /></label>
             <div className="acciones"><button className="boton-secundario texto-critico" disabled={ocupado}>Iniciar cierre</button></div>
           </form>
         ) : (
           <>
+            {c.conservar_hasta && <p>Por ley se conserva hasta el <strong>{larga(c.conservar_hasta)}</strong> (solo consulta y descarga).</p>}
             <p>Se puede eliminar desde el <strong>{larga(c.eliminar_desde)}</strong>.</p>
             <button className="boton-secundario" disabled={ocupado} onClick={() => hacer(() => plataforma.cierre(e.id, { cancelar: true }), `${e.nombre}: cierre cancelado.`)}>Cancelar el cierre</button>
             {vencido && !e.retencion_legal && (

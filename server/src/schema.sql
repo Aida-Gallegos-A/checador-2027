@@ -193,6 +193,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS bitacora_id_cliente
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS pagado_hasta date;
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS eliminar_desde date;     -- cierre en curso: desde cuándo se puede eliminar
 ALTER TABLE empresas ADD COLUMN IF NOT EXISTS retencion_legal text;    -- motivo; mientras exista, no se puede eliminar
+-- Lineamientos STPS, fase 8: fecha del cierre y hasta cuándo se conserva todo (un año desde el cierre o desde la última baja).
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS cierre_en date;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS conservar_hasta date;
 -- El trabajador retiró su consentimiento: se registra su hora, sin foto ni ubicación.
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS sin_evidencia boolean NOT NULL DEFAULT false;
 
@@ -293,11 +296,12 @@ CREATE INDEX IF NOT EXISTS bitacora_empresa_id ON bitacora (empresa_id, id);
 -- Nadie (ni la propia aplicación) puede editar o borrar la bitácora.
 CREATE OR REPLACE FUNCTION bitacora_inmutable() RETURNS trigger AS $$
 BEGIN
-  -- Única excepción: eliminar por completo una empresa cuyo cierre ya venció y sin retención legal.
-  -- Nunca se puede editar, ni borrar eventos sueltos desde la aplicación.
+  -- Única excepción: eliminar por completo una empresa cuyo cierre ya venció, sin retención legal y pasado el año de
+  -- conservación (lineamientos de la STPS). Nunca se puede editar, ni borrar eventos sueltos desde la aplicación.
   IF TG_OP = 'DELETE' AND current_setting('codiwork.baja_empresa', true) = OLD.empresa_id::text
      AND EXISTS (SELECT 1 FROM empresas e WHERE e.id = OLD.empresa_id AND e.retencion_legal IS NULL
-                   AND e.eliminar_desde <= (now() AT TIME ZONE 'America/Mexico_City')::date) THEN
+                   AND e.eliminar_desde <= (now() AT TIME ZONE 'America/Mexico_City')::date
+                   AND (e.conservar_hasta IS NULL OR e.conservar_hasta <= (now() AT TIME ZONE 'America/Mexico_City')::date)) THEN
     RETURN OLD;
   END IF;
   RAISE EXCEPTION 'La bitácora de evidencia no se puede modificar ni borrar (id %)', OLD.id;

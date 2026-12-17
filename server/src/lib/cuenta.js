@@ -10,7 +10,7 @@ const iso = (d) => (d ? (typeof d === 'string' ? d.slice(0, 10) : new Date(d).to
 export function estadoCuenta(e, hoy = fechaLocal(new Date(), e.zona_horaria)) {
   const pagado = iso(e.pagado_hasta);
   const prueba = iso(e.prueba_hasta);
-  const base = { pagado_hasta: pagado, prueba_hasta: prueba, eliminar_desde: iso(e.eliminar_desde) };
+  const base = { pagado_hasta: pagado, prueba_hasta: prueba, eliminar_desde: iso(e.eliminar_desde), conservar_hasta: iso(e.conservar_hasta) };
   if (!e.activa) return { ...base, estado: 'suspendida', registra: false, panel: 'no' };
   if (base.eliminar_desde) return { ...base, estado: 'cierre', registra: false, panel: 'limitado' };
   if (prueba && hoy <= prueba && !(pagado && pagado > prueba)) return { ...base, estado: 'prueba', registra: true, panel: 'completo', vence: prueba };

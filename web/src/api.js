@@ -278,6 +278,7 @@ const ZONA = 'America/Mexico_City';
 export const hora = (d) => new Date(d).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', timeZone: ZONA });
 export const fechaCorta = (f) => new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 export const fechaHora = (d) => new Date(d).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: ZONA });
+export const fechaConAnio = (f) => new Date(`${f}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** "HH:MM" en hora de la Ciudad de México (para <input type="time">). */
 /**
  * Antes de iniciar otra jornada el mismo día en que ya terminó una: pide confirmación (un toque por error abriría

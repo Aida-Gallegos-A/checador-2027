@@ -1,6 +1,6 @@
 // Alta, cambios, PIN y baja de empleados. Cada movimiento queda en la bitácora.
 import { useEffect, useState } from 'react';
-import { fechaCorta, MODALIDADES, MOTIVOS_EXENCION, rh } from '../api.js';
+import { fechaConAnio, fechaCorta, MODALIDADES, MOTIVOS_EXENCION, rh } from '../api.js';
 import ImportarEmpleados from './ImportarEmpleados.jsx';
 import CompartirEnlace from '../components/CompartirEnlace.jsx';
 import VincularCelular from '../components/VincularCelular.jsx';
@@ -168,6 +168,7 @@ export default function Empleados({ empresa, version, onCambio, onAviso }) {
               <tr key={e.id} className={e.activo ? '' : 'fila-baja'}>
                 <td>{e.numero}</td>
                 <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}
+                  {!e.activo && e.conservar_hasta && <><br /><small className="tenue conservar">{e.baja_en ? `Baja el ${fechaConAnio(e.baja_en)} · ` : ''}se conserva hasta el {fechaConAnio(e.conservar_hasta)}</small></>}
                   <br /><span className="tenue">{e.puesto ?? <span className="texto-alerta">Sin puesto</span>}</span>
                   <br /><small className={e.curp ? 'tenue mono' : 'texto-alerta'}>{e.curp ?? 'Sin CURP'}</small>
                   {centros.length > 1 && e.centro_id && <><br /><small className="tenue">{centros.find((c) => c.id === e.centro_id)?.nombre}</small></>}

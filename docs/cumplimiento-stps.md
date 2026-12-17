@@ -6,7 +6,7 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 7 (capacitación, contratos y panel «Cumplimiento STPS»).
+Última actualización: fase 8 (conservación un año desde el cierre o la baja).
 
 ## Calendario, tamaño y exentos
 
@@ -66,7 +66,7 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 | Contratos ajustados | Cumple | Por trabajador, RH registra «Contrato ajustado al registro electrónico» con la fecha y, si quiere, el archivo (nota `contrato_ajustado`; se puede volver a marcar pendiente y queda el historial). La versión aceptada del aviso de privacidad sale de la firma del convenio, y el panel avisa si es anterior a la vigente | Cláusula sugerida para el contrato: [TEXTO LEGAL PENDIENTE – ABOGADO] |
 | Panel «Cumplimiento STPS» | Cumple | Pestaña en el panel de RH: categoría de la empresa y fecha de obligatoriedad con días restantes; % con CURP y puesto, con convenio firmado, capacitados y con contrato ajustado; aclaraciones pendientes y su antigüedad; estado de la bitácora; lista de pendientes con un botón que lleva a donde se resuelve | — |
 | Esquema híbrido | Cumple | — |
-| Conservar hasta un año después de la baja | No cumple: el cierre permite eliminar a los 30 días | Fase 8 (decisión: un año desde el cierre) |
+| Conservar hasta un año después de la baja | Cumple: al cerrar una empresa con registros, nada se puede eliminar antes de un año desde el cierre o desde la última baja si es posterior; la cuenta queda de solo lectura y descargable; cada baja muestra «se conserva hasta»; la base de datos también impide borrar antes de esa fecha | Fase 8 |
 | Entrega a la autoridad | Cumple | «Documento para la autoridad»: ZIP con PDF, JSON y CSV más un manifiesto SHA-256; la entrega queda en la bitácora (`documento_autoridad`) con la huella del manifiesto. Funciona también con el panel limitado | — |
 
 ## Decisiones tomadas

@@ -16,6 +16,7 @@ import { urlApp } from '../lib/url.js';
 import { normalizarTelefono } from './rh.js';
 import { llaveActual } from './externa.js';
 import { copiasEnDisco, eliminarEmpresa, respaldarEmpresa, restaurarEmpresa } from '../respaldos.js';
+import { conservacionEmpresa } from '../lib/conservacion.js';
 import { hashToken, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { usoDeEspacio } from '../espacio.js';
 import {
@@ -63,7 +64,7 @@ export function rutasPlataforma(db) {
 
   r.get('/empresas', async (_req, res) => {
     const { rows } = await db.query(
-      `SELECT e.id, e.nombre, e.rfc, e.registro_patronal, e.criterio_tamano, e.plantilla_declarada, e.categoria_manual, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,
+      `SELECT e.id, e.nombre, e.rfc, e.registro_patronal, e.criterio_tamano, e.plantilla_declarada, e.categoria_manual, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.conservar_hasta, e.retencion_legal, e.zona_horaria, e.creado_en,
               (SELECT max(r.creado_en) FROM respaldos r WHERE r.empresa_id = e.id AND r.integro) AS ultimo_respaldo,
               (SELECT count(*)::int FROM empleados x WHERE x.empresa_id = e.id AND x.activo) AS empleados_activos,
               (SELECT count(*)::int FROM usuarios u WHERE u.empresa_id = e.id AND u.activo) AS usuarios,
@@ -267,25 +268,31 @@ export function rutasPlataforma(db) {
     res.status(201).json({ cuenta: estadoCuenta(await empresaDe(e.id)) });
   });
 
-  // Cierre: deja de registrar y el cliente tiene unos días para descargar sus datos. Se puede cancelar.
+  // Cierre: deja de registrar y queda de solo lectura y descargable. Con registros, todo se conserva al menos un año
+  // desde el cierre (o desde la última baja, si es posterior): antes no se puede eliminar. Se puede cancelar.
   r.post('/empresas/:id/cierre', async (req, res) => {
     const e = await empresaDe(req.params.id);
     if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
     const cancelar = req.body?.cancelar === true;
-    const dias = Number(req.body?.dias ?? 30);
+    const dias = Number(req.body?.dias ?? 0);
     let desde = null;
+    let cierre = null;
+    let conservar = null;
     if (!cancelar) {
-      if (!Number.isInteger(dias) || dias < 0 || dias > 365) return res.status(400).json({ error: 'Los días deben ser de 0 a 365' });
+      if (!Number.isInteger(dias) || dias < 0 || dias > 3650) return res.status(400).json({ error: 'Los días deben ser de 0 a 3650' });
       const { rows: [{ n }] } = await db.query(`SELECT count(*)::int AS n FROM bitacora WHERE empresa_id = $1 AND clase = 'checada'`, [e.id]);
-      if (n > 0 && dias < 30) return res.status(400).json({ error: 'Esta empresa ya tiene registros: dale al menos 30 días para descargar sus datos' });
-      desde = sumarDias(fechaLocal(new Date(), 'America/Mexico_City'), dias);
+      cierre = fechaLocal(new Date(), 'America/Mexico_City');
+      // Sin ningún registro de jornada no hay nada que conservar (p. ej. una prueba que nunca se usó).
+      if (n > 0) conservar = (await conservacionEmpresa(db, e, cierre)).conservar_hasta;
+      desde = sumarDias(cierre, dias);
+      if (conservar && desde < conservar) desde = conservar;
       await respaldarEmpresa(db, e.id, { tipo: 'cierre', por: req.usuario.correo });
     }
     await db.transaction(async (tx) => {
-      await tx.query(`UPDATE empresas SET eliminar_desde = $2 WHERE id = $1`, [e.id, desde]);
-      await anotar(tx, req, e.id, { asunto: cancelar ? 'cierre_cancelado' : 'cierre_iniciado', eliminar_desde: desde });
+      await tx.query(`UPDATE empresas SET eliminar_desde = $2, cierre_en = $3, conservar_hasta = $4 WHERE id = $1`, [e.id, desde, cierre, conservar]);
+      await anotar(tx, req, e.id, { asunto: cancelar ? 'cierre_cancelado' : 'cierre_iniciado', eliminar_desde: desde, ...(cancelar ? {} : { conservar_hasta: conservar }) });
     });
-    res.json({ eliminar_desde: desde });
+    res.json({ eliminar_desde: desde, conservar_hasta: conservar });
   });
 
   // Retención legal: un juicio o requerimiento en curso impide eliminar.

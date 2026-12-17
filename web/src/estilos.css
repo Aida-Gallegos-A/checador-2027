@@ -58,7 +58,7 @@ input, select, textarea {
 .texto-critico { color: var(--critico); font-weight: 600; }
 
 .boton, .boton-secundario {
-  border-radius: 999px; padding: 0.65em 1.3em; font-weight: 600; border: 1px solid var(--acento);
+  border-radius: 999px; padding: 0.65em 1.3em; font-weight: 600; border: 1px solid var(--acento); min-height: 44px;
 }
 .boton { background: var(--acento); color: #fff; }
 .boton-secundario { background: transparent; color: var(--acento); }

@@ -13,7 +13,9 @@ export function AvisoDePago({ cuenta }) {
     atraso: cuenta.vence && `Tu pago venció el ${fecha(cuenta.vence)}. Después del ${fecha(cuenta.limite)} el panel quedará limitado; tu personal podrá seguir registrando.`,
     pago: 'Tu panel está limitado por falta de pago. Tu personal sigue registrando y puedes sacar expedientes y descargar tus datos. Escríbenos para reactivarlo.',
     prueba_terminada: `Tu prueba terminó.${cuenta.registra ? ` Tu personal puede registrar hasta el ${fecha(cuenta.limite)}.` : ' El registro está detenido.'} Escríbenos para contratar; puedes descargar tus datos.`,
-    cierre: cuenta.eliminar_desde && `La cuenta está en cierre y ya no registra. Descarga tus datos: a partir del ${fecha(cuenta.eliminar_desde)} pueden eliminarse de forma definitiva.`,
+    cierre: cuenta.eliminar_desde && (cuenta.conservar_hasta
+      ? `La cuenta está cerrada: ya no registra y queda solo para consultar y descargar. Por ley tus registros se conservan hasta el ${fecha(cuenta.conservar_hasta)}; mientras tanto puedes sacar expedientes y descargar tus datos.`
+      : `La cuenta está en cierre y ya no registra. Descarga tus datos: a partir del ${fecha(cuenta.eliminar_desde)} pueden eliminarse de forma definitiva.`),
   }[cuenta.estado];
   if (!t) return null;
   return <p className={`aviso-cuenta ${cuenta.estado === 'prueba' ? '' : 'aviso-cuenta-alerta'}`} role="status">{t}</p>;

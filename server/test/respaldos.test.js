@@ -196,15 +196,31 @@ test('pérdida total de la base: se restaura con PIN, accesos, fotos y cadena; y
 test('eliminar: exige cierre vencido, nombre y contraseña; respeta la retención y no toca a otras empresas', async () => {
   const quitar = (x = {}) => api('POST', `/plataforma/empresas/${A.id}/eliminar`, PLAT, { nombre: 'Empresa A', contrasena: CLAVE, ...x });
   assert.equal((await quitar()).status, 409, 'sin cierre');
-  assert.equal((await api('POST', `/plataforma/empresas/${A.id}/cierre`, PLAT, { dias: 5 })).status, 400, 'con registros, mínimo 30 días');
-  assert.equal((await api('POST', `/plataforma/empresas/${A.id}/cierre`, PLAT, { dias: 30 })).status, 200);
+  // Con registros, todo se conserva al menos un año desde el cierre (lineamientos de la STPS): pidan los días que pidan.
+  const c = await api('POST', `/plataforma/empresas/${A.id}/cierre`, PLAT, { dias: 5 });
+  assert.equal(c.status, 200);
+  assert.ok(c.body.conservar_hasta >= sumarDias(hoy, 365) && c.body.eliminar_desde === c.body.conservar_hasta, JSON.stringify(c.body));
   assert.equal((await api('POST', '/kiosco/identificar', A.K, { pin: '1357' })).status, 403);
   assert.equal((await api('GET', '/rh/exportacion', A.RH)).status, 200, 'durante el cierre descarga sus datos');
   assert.equal((await quitar()).status, 409, 'aún no vence');
   assert.equal((await api('POST', `/plataforma/empresas/${A.id}/cierre`, PLAT, { cancelar: true })).status, 200);
   assert.equal((await api('GET', '/rh/resumen', A.RH)).status, 200, 'se puede cancelar');
 
+  // Un cierre de antes de esta regla (solo eliminar_desde, 30 días): tampoco se elimina antes del año desde su cierre.
+  await api('POST', `/plataforma/empresas/${A.id}/cierre`, PLAT, { dias: 0 });
   await fecha(A.id, 'eliminar_desde', hoy);
+  await fecha(A.id, 'cierre_en', null);
+  await fecha(A.id, 'conservar_hasta', null);
+  await assert.rejects(eliminarEmpresa(db, A.id, { por: 'x' }), /se conservan hasta/);
+  // El candado de la base también lo exige, aunque alguien se salte la aplicación.
+  await fecha(A.id, 'conservar_hasta', sumarDias(hoy, 10));
+  await assert.rejects(db.transaction(async (tx) => {
+    await tx.query(`SELECT set_config('codiwork.baja_empresa', $1, true)`, [String(A.id)]);
+    await tx.query(`DELETE FROM bitacora WHERE empresa_id = $1`, [A.id]);
+  }), /no se puede/, 'antes del año de conservación, ni con el permiso');
+  // Pasó el año.
+  await fecha(A.id, 'cierre_en', sumarDias(hoy, -366));
+  await fecha(A.id, 'conservar_hasta', hoy);
   await assert.rejects(db.query(`DELETE FROM bitacora WHERE empresa_id = $1`, [A.id]), /no se puede/);
   await assert.rejects(db.transaction(async (tx) => {
     await tx.query(`SELECT set_config('codiwork.baja_empresa', $1, true)`, [String(B.id)]);

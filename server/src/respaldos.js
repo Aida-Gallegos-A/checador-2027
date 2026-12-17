@@ -7,6 +7,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { agregarEvento } from './lib/cadena.js';
 import { revisarCopia } from './lib/copia.js';
 import { fechaLocal } from './lib/jornada.js';
+import { conservacionEmpresa } from './lib/conservacion.js';
 import { dirAlmacen, dirRespaldos } from './lib/rutas.js';
 import { crearZip, ZIP_MAX_BYTES } from './lib/zip.js';
 
@@ -241,6 +242,12 @@ export async function eliminarEmpresa(db, empresaId, { por }) {
     if (e.retencion_legal) throw Object.assign(new Error('La cuenta tiene retención legal: no se puede eliminar'), { status: 409 });
     const desde = typeof e.eliminar_desde === 'string' ? e.eliminar_desde.slice(0, 10) : new Date(e.eliminar_desde).toISOString().slice(0, 10);
     if (desde > fechaLocal(new Date(), 'America/Mexico_City')) throw Object.assign(new Error(`Aún no se puede eliminar: el cliente puede descargar sus datos hasta el ${desde}`), { status: 409 });
+    // Lineamientos de la STPS: con registros, todo se conserva al menos un año desde el cierre (o desde la última baja).
+    const { rows: [{ n: checadas }] } = await tx.query(`SELECT count(*)::int AS n FROM bitacora WHERE empresa_id = $1 AND clase = 'checada'`, [empresaId]);
+    const { conservar_hasta: conservar } = checadas ? await conservacionEmpresa(tx, e) : {};
+    if (conservar && conservar > fechaLocal(new Date(), 'America/Mexico_City')) {
+      throw Object.assign(new Error(`Aún no se puede eliminar: por ley los registros se conservan hasta el ${conservar} (un año después del cierre o de la última baja)`), { status: 409 });
+    }
 
     const { rows: fotos } = await tx.query(
       `SELECT DISTINCT datos->'evidencia'->>'foto_archivo' AS a FROM bitacora WHERE empresa_id = $1 AND datos->'evidencia'->>'foto_archivo' IS NOT NULL`, [empresaId],

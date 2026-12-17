@@ -20,6 +20,7 @@ import { VERSION_DOCUMENTOS, VERSIONES_CAMPO_VIGENTES } from '../documentos/conv
 import { generarExpediente } from '../expediente.js';
 import { csvCambios, csvIncidencias, csvJornadas, datosExportacion, documentoAutoridad, leerFiltros, pdfRegistro } from '../exportacion.js';
 import { limitador } from '../lib/limitador.js';
+import { conservacionEmpresa, conservarTrabajador, fechasDeBaja } from '../lib/conservacion.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { dirAlmacen } from '../lib/rutas.js';
@@ -263,7 +264,13 @@ export function rutasRh(db) {
       [req.empresa.id],
     );
     const saldos = await saldosVacaciones(db, req.empresa, rows, fechaLocal(new Date(), req.empresa.zona_horaria));
-    res.json(rows.map((e) => ({ ...e, vacaciones: saldos.get(e.id) ?? null })));
+    // Dados de baja: cuándo y hasta cuándo se conservan sus registros (un año, o más si la empresa cierra después).
+    const bajas = await fechasDeBaja(db, req.empresa);
+    const cierre = (await conservacionEmpresa(db, req.empresa)).cierre;
+    res.json(rows.map((e) => ({
+      ...e, vacaciones: saldos.get(e.id) ?? null,
+      ...(!e.activo ? { baja_en: bajas.get(e.id) ?? null, conservar_hasta: conservarTrabajador(bajas.get(e.id), cierre) } : {}),
+    })));
   });
 
   // Alta. Si no se da PIN, se genera uno de 4 dígitos que no use nadie más; se devuelve una sola vez.
