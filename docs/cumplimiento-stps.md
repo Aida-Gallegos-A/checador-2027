@@ -6,7 +6,7 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 5 (exportación y documento para la autoridad).
+Última actualización: fase 6 (registro alterno: tablet sin internet y bitácora en papel).
 
 ## Calendario, tamaño y exentos
 
@@ -36,7 +36,7 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 
 | Requisito | Estado | Dónde | Pendiente |
 |---|---|---|---|
-| Falla técnica | Cumple | Incidencia `falla_tecnica` con descripción obligatoria, y categoría «Falla técnica» en las correcciones (las horas que faltan se agregan con una corrección) | Registro alterno (fase 6) |
+| Falla técnica | Cumple | Incidencia `falla_tecnica` con descripción obligatoria, categoría «Falla técnica» en las correcciones, y las horas capturadas de la bitácora en papel llevan esa categoría | — |
 | Comisión de trabajo | Cumple | Incidencia `comision` con descripción obligatoria | — |
 | Olvido al checar | Cumple | Categoría «Olvido de registro» de la corrección (`categoria` en `correccion_solicitada` y `correccion_aprobada`); las anteriores se clasifican solas: sin registro que reemplazar es olvido | — |
 | Corrección de un registro | Cumple | Categoría «Corrección de un registro» del flujo de correcciones; el original se conserva | — |
@@ -53,7 +53,7 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 | Nada se borra; historial; integridad y no repudio | Cumple | — |
 | Exportación en JSON y CSV | Cumple | JSON con `schema_version` y tres CSV en UTF-8 con BOM (jornadas, incidencias, historial de cambios), por centro, trabajador y periodo. Formato en [exportacion.md](exportacion.md) | — |
 | Exportación en PDF | Cumple | Registro de jornada en PDF con los mismos filtros, además del expediente por trabajador | — |
-| Registro alterno sin internet | Parcial: solo modalidad campo | Fase 6 |
+| Registro alterno sin internet | Cumple | **Tablet sin internet:** sigue aceptando PIN y foto; los cifra con la llave pública del servidor (RSA-OAEP + AES-GCM) y los guarda en la tablet sin mostrar el nombre; aviso visible «Sin conexión: tus registros se guardan y se enviarán». Al volver la conexión se envían solos, en orden y sin duplicar (`id_cliente`). Llegan marcados `sin_conexion` con la hora de la tablet, la de envío y la de recepción; un desfase de reloj de más de 5 minutos se corrige y se marca para RH. Lo que no se puede aplicar (PIN que no existe, persona exenta, más de 7 días) queda como nota y alerta para RH. **Sin luz o tablet descompuesta:** RH captura la bitácora en papel (pestaña Correcciones) con la foto o el PDF de la hoja firmada, la fecha y hora en que se llenó y el motivo; cada hora queda como checada alterna (origen `papel`, categoría falla técnica) con la hora de captura del servidor, sin duplicar lo ya registrado. Con más de 15 días de atraso solo la captura un administrador, escribiendo por qué. Aparece en la firma semanal del trabajador (el día va marcado). **Hoja para imprimir** desde el panel, por centro | Leyenda de la hoja para el trabajador: [TEXTO LEGAL PENDIENTE – ABOGADO] |
 | Datos personales y biométricos | Parcial | Opinión legal sobre la foto (fase 9) |
 
 ## Derechos del trabajador y obligaciones de la empresa
@@ -73,6 +73,8 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 - **Rama.** `firma-sin-whatsapp` se unió a `main`, y `lineamientos-stps` sale de `main`.
 - **Cierre de una empresa.** Todo se conserva al menos un año desde la fecha de cierre. A quien ya estaba dado de baja se le cuenta el año desde su baja, si esa fecha es posterior. Mientras tanto la cuenta queda de solo lectura y descargable (fase 8).
 - **Tablet sin internet.** Guarda el PIN cifrado con una llave pública del servidor y no muestra el nombre mientras no hay conexión (fase 6).
+- **Registro alterno.** La categoría «falla técnica» va en cada hora capturada de la hoja; no se crea además una incidencia del día, porque la incidencia se usa para días sin registro. Los 15 días se cuentan en días naturales desde la fecha de la hoja. Una persona no puede tener en una hoja más de 18 horas entre su primera y su última hora (un turno puede cruzar la medianoche). Si un registro de la tablet sin conexión tarda más de 7 días en llegar no se aplica (misma regla que Mi checador): RH lo ve como alerta y lo captura como corrección.
+- **Llave de la tablet.** Es una sola llave del servidor; la privada se guarda cifrada con una llave derivada de `APP_SECRET`. Si `APP_SECRET` cambia, los registros que una tablet tenga guardados sin enviar ya no se pueden leer: cambiarla solo con las tablets al día.
 - **«Mis registros» en la tablet.** Pide el PIN y además el NIP de firma (fase 4).
 - **Exentos.** Siguen contando para el tamaño de la empresa. La exención es solo del registro electrónico: si registran, sus horas cuentan igual.
 - **Incapacidades viejas con motivo libre.** No se pueden editar (la bitácora no se toca), así que el motivo se oculta en todo lo que se muestra o se imprime.

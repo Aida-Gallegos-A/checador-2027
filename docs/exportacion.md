@@ -2,7 +2,7 @@
 
 Este documento describe los archivos que Codiwork entrega para cumplir los lineamientos de la STPS sobre el registro electrónico de jornada. Sirve para revisar una entrega o para leerla con otro sistema.
 
-**`schema_version` actual: `1.0`.**
+**`schema_version` actual: `1.1`.** La 1.1 agrega a `registros[]` los campos `sin_conexion`, `hora_dispositivo` y `alterno`.
 - El número menor cambia cuando solo se agregan campos.
 - El número mayor cambia cuando se quita un campo o cambia su significado.
 
@@ -40,7 +40,7 @@ Horas y fechas:
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "generado_en": "2027-05-03T18:00:00.000Z",
   "zona_horaria": "America/Mexico_City",
   "empresa": { "razon_social": "…", "rfc": "…", "registro_patronal": "…" },
@@ -110,10 +110,13 @@ Cada checada, tal como está en la bitácora.
 | `tipo` | `entrada`, `salida_comida`, `regreso_comida` o `salida` |
 | `hora_local` | Hora del registro |
 | `hora_servidor` | Hora en que lo recibió el servidor |
-| `origen` | `kiosco`, `web`, `app`, `correccion`… |
+| `origen` | `kiosco`, `web`, `app`, `papel` (bitácora en papel), `correccion`… |
 | `reemplaza_a` | En una corrección, el evento que sustituye (el original no se borra) |
 | `lugar` | Lugar declarado, si lo hay |
 | `banderas` | Alertas del registro (sin foto, fuera de zona…) |
+| `sin_conexion` | `true` si se hizo sin internet y llegó después (desde 1.1) |
+| `hora_dispositivo` | Hora que marcaba el dispositivo al registrar, o `null` (desde 1.1) |
+| `alterno` | Si se capturó de la bitácora en papel: `motivo`, `hoja_llenada`, `capturado_por`, `dias_atraso`, `autorizado_por` y `evidencia_sha256` (huella de la foto o escaneo de la hoja). Si no, `null` (desde 1.1). En ese caso `origen` es `papel` y `hora_servidor` es cuándo se capturó |
 | `huella` | Hash SHA-256 del evento en la cadena |
 
 ### `incidencias[]`

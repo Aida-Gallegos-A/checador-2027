@@ -4,10 +4,14 @@ import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
 import KioscoFirma from './KioscoFirma.jsx';
 import KioscoRegistros from '../components/KioscoRegistros.jsx';
-import { ErrorApi, fechaCorta, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, TIPOS, tokens } from '../api.js';
+import { ErrorApi, fechaCorta, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, sinConexion, TIPOS, tokens } from '../api.js';
+import { actualizarLlave, enviarPendientes, guardarSinConexion, pendientes } from '../colaKiosco.js';
 
 const INACTIVIDAD_MS = 20_000;
 const CONFIRMACION_MS = 6_000; // da tiempo de tocar "Pedir revisión"
+const REVISAR_CONEXION_MS = 30_000;
+const INFO = 'checador.kiosco.info'; // para seguir mostrando empresa y centro sin conexión
+const infoGuardada = () => { try { return JSON.parse(localStorage.getItem(INFO)); } catch { return null; } };
 
 function textoPendiente(lista) {
   const s = lista.find((p) => p.tipo === 'semana');
@@ -35,7 +39,9 @@ export default function Kiosco() {
   const [aviso, setAviso] = useState(null);
   const [error, setError] = useState(null);
   const [resultado, setResultado] = useState(null);
-  const [info, setInfo] = useState(null);
+  const [info, setInfo] = useState(infoGuardada);
+  const [enLinea, setEnLinea] = useState(true);
+  const [porEnviar, setPorEnviar] = useState(0);
   const [desfase, setDesfase] = useState(0);
   const [ahora, setAhora] = useState(Date.now());
   const [firma, setFirma] = useState(null); // pendientes por firmar en la tablet
@@ -47,17 +53,35 @@ export default function Kiosco() {
     setNip(''); setRegistros(null);
   }, []);
 
+  // Conexión: al abrir, cada 30 s y cuando el sistema avisa que volvió. Con conexión se envía lo guardado.
+  const revisarConexion = useCallback(async () => {
+    try {
+      const i = await kiosco.info();
+      setInfo(i); setDesfase(new Date(i.hora_servidor).getTime() - Date.now()); setEnLinea(true);
+      localStorage.setItem(INFO, JSON.stringify({ empresa: i.empresa, centro: i.centro, domicilio: i.domicilio }));
+      await actualizarLlave();
+      setPorEnviar(await enviarPendientes());
+    } catch (e) {
+      if (sinConexion(e)) {
+        setEnLinea(false);
+        setPorEnviar((await pendientes().catch(() => [])).filter((x) => !x.error).length);
+        return;
+      }
+      setError(e.status === 401 ? 'Esta tablet no está configurada como kiosco. Abre aquí el enlace del kiosco que te dio el administrador de tu empresa.' : e.message);
+    }
+  }, []);
+
   // Reloj con la hora del servidor (la tablet puede estar mal; el registro usa la del servidor).
   useEffect(() => {
-    kiosco.info()
-      .then((i) => { setInfo(i); setDesfase(new Date(i.hora_servidor).getTime() - Date.now()); })
-      .catch((e) => setError(
-        e.status === 401 ? 'Esta tablet no está configurada como kiosco. Abre aquí el enlace del kiosco que te dio el administrador de tu empresa.'
-          : e.status === 403 ? e.message : 'Sin conexión con el servidor.',
-      ));
+    revisarConexion();
     const t = setInterval(() => setAhora(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
+    const c = setInterval(revisarConexion, REVISAR_CONEXION_MS);
+    const volvio = () => revisarConexion();
+    const seFue = () => setEnLinea(false);
+    addEventListener('online', volvio);
+    addEventListener('offline', seFue);
+    return () => { clearInterval(t); clearInterval(c); removeEventListener('online', volvio); removeEventListener('offline', seFue); };
+  }, [revisarConexion]);
 
   // Si alguien deja el kiosco a medias, vuelve al inicio.
   useEffect(() => {
@@ -107,10 +131,19 @@ export default function Kiosco() {
     if (nuevo.length === 6) abrirRegistros(nuevo);
   }
 
+  // Sin conexión no se sabe de quién es el PIN: no se muestra ningún nombre y la foto se toma igual.
+  function seguirSinConexion() {
+    setEnLinea(false);
+    setEmpleado({ nombre: null, foto: true, sinConexion: true });
+    setPaso('camara');
+  }
+
   async function identificar(valor) {
     setError(null);
+    if (!enLinea && (tipo === 'firmar' || tipo === 'registros')) { setPin(''); setError('Sin conexión: esto necesita internet. Tu registro de entrada y salida sí funciona.'); return; }
     if (tipo === 'firmar') return abrirFirma(valor);
     if (tipo === 'registros') { setPaso('nip'); return; }
+    if (!enLinea) return seguirSinConexion();
     try {
       const r = await kiosco.identificar(valor);
       if (r.no_registra) { setPin(''); setError(r.no_registra); return; }
@@ -122,8 +155,23 @@ export default function Kiosco() {
       }
       setPaso('camara');
     } catch (e) {
+      if (sinConexion(e)) return seguirSinConexion();
       setPin('');
       setError(e instanceof ErrorApi && e.status === 404 ? 'PIN no encontrado. Intenta de nuevo.' : e.message);
+    }
+  }
+
+  async function guardarEnTablet(foto) {
+    setPaso('enviando');
+    try {
+      const r = await guardarSinConexion({ pin, tipo, foto });
+      setResultado({ ...r, sinConexion: true });
+      setPorEnviar((n) => n + 1);
+      setPaso('listo');
+    } catch (e) {
+      setError(`No se pudo guardar: ${e.message}`);
+      setPaso('pin');
+      setPin('');
     }
   }
 
@@ -135,12 +183,14 @@ export default function Kiosco() {
   }
 
   async function registrar(foto) {
+    if (empleado?.sinConexion) return guardarEnTablet(foto);
     setPaso('enviando');
     try {
       const r = await kiosco.checar({ pin, tipo, foto, hora_dispositivo: new Date().toISOString() });
       setResultado(r);
       setPaso('listo');
     } catch (e) {
+      if (sinConexion(e)) { setEnLinea(false); return guardarEnTablet(foto); }
       setError(`No se pudo registrar: ${e.message}`);
       setPaso('pin');
       setPin('');
@@ -153,6 +203,8 @@ export default function Kiosco() {
         <span className="con-marca"><Marca />{info && <span>{info.empresa} · {info.centro}</span>}</span>
         <span className="kiosco-reloj">{hora(ahora + desfase)}</span>
       </header>
+      {!enLinea && <p className="kiosco-sin-conexion" role="status">Sin conexión: tus registros se guardan y se enviarán.{porEnviar > 0 && ` (${porEnviar} por enviar)`}</p>}
+      {enLinea && porEnviar > 0 && <p className="kiosco-sin-conexion enviando" role="status">Enviando {porEnviar} {porEnviar === 1 ? 'registro guardado' : 'registros guardados'} sin conexión…</p>}
 
       {paso === 'tipo' && (
         <section className="kiosco-centro">
@@ -165,7 +217,7 @@ export default function Kiosco() {
               </button>
             ))}
           </div>
-          {info && (
+          {info && enLinea && (
             <div className="kiosco-extras">
               <button className="boton-secundario boton-grande kiosco-firmar" onClick={() => { setTipo('firmar'); setPaso('pin'); setError(null); }}>Tengo algo por firmar</button>
               <button className="boton-secundario boton-grande kiosco-mis-registros" onClick={() => { setTipo('registros'); setPaso('pin'); setError(null); }}>Mis registros</button>
@@ -213,7 +265,17 @@ export default function Kiosco() {
 
       {paso === 'registros' && registros && <KioscoRegistros pin={pin} nip={nip} datos={registros} alSalir={reiniciar} />}
 
-      {paso === 'camara' && (
+      {paso === 'camara' && empleado.sinConexion && (
+        <section className="kiosco-centro">
+          <p className="sobretitulo">{TIPOS[tipo]} · sin conexión</p>
+          <h1>Mira a la cámara</h1>
+          <p className="tenue">Sin internet no se puede mostrar tu nombre. Tu registro se guarda en la tablet y se envía solo cuando vuelva la conexión.</p>
+          <Camara onFoto={registrar} />
+          <button className="boton-secundario" onClick={reiniciar}>Cancelar</button>
+        </section>
+      )}
+
+      {paso === 'camara' && !empleado.sinConexion && (
         <section className="kiosco-centro">
           <h1>Hola, {empleado.nombre}</h1>
           {aviso && <p className="kiosco-aviso">{aviso}</p>}
@@ -224,7 +286,16 @@ export default function Kiosco() {
 
       {paso === 'enviando' && <section className="kiosco-centro"><h1>Registrando…</h1></section>}
 
-      {paso === 'listo' && resultado && (
+      {paso === 'listo' && resultado?.sinConexion && (
+        <section className="kiosco-centro kiosco-listo">
+          <div className="palomita" aria-hidden>✓</div>
+          <h1>{TIPOS[resultado.tipo]} guardada en la tablet</h1>
+          <p className="kiosco-hora">{hora(resultado.hora)}</p>
+          <p>Hora de la tablet. Se enviará sola cuando vuelva la conexión; la verás en tu resumen semanal.</p>
+        </section>
+      )}
+
+      {paso === 'listo' && resultado && !resultado.sinConexion && (
         <section className="kiosco-centro kiosco-listo">
           <div className="palomita" aria-hidden>✓</div>
           <h1>{TIPOS[resultado.tipo]} registrada</h1>

@@ -42,7 +42,7 @@ const MODALIDAD = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home
 const TIPO = { entrada: 'Entrada', salida_comida: 'Salida a comer', regreso_comida: 'Regreso de comer', salida: 'Salida' };
 const BANDERA = {
   sin_foto: 'sin foto', hora_dispositivo_no_cuadra: 'reloj del dispositivo desfasado', secuencia_irregular: 'fuera de secuencia',
-  fuera_de_zona: 'lejos del sitio esperado', sin_conexion: 'enviado sin conexión (hora del teléfono)', sin_ubicacion: 'sin ubicación',
+  fuera_de_zona: 'lejos del sitio esperado', sin_conexion: 'enviado sin conexión (hora del dispositivo)', sin_ubicacion: 'sin ubicación',
   gps_impreciso: 'GPS impreciso', sin_convenio: 'sin convenio firmado: no se guardó selfie ni ubicación', fuera_de_jornada: 'fuera de su jornada',
 };
 
@@ -317,7 +317,12 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     if (ev.foto_sha256) partes2.push(`Foto ${ev.foto_sha256.slice(0, 12)}... (${{ integra: 'verificada', alterada: 'NO COINCIDE', no_encontrada: 'archivo no localizado' }[estadoFoto.get(e.id)] ?? ''})`);
     if (ev.gps) partes2.push(`GPS ${ev.gps.lat}, ${ev.gps.lng} (+/- ${ev.gps.precision_m ?? '?'} m)`);
     if (ev.sitio) partes2.push(ev.sitio.dentro ? `En ${ev.sitio.nombre}` : `A ${ev.sitio.distancia_m} m de ${ev.sitio.nombre}`);
-    if (e.datos.sin_conexion) partes2.push(`Recibido ${fechaHora(e.datos.recibido_en)}`);
+    if (e.datos.sin_conexion) partes2.push(`Registrado sin conexión; recibido ${fechaHora(e.datos.recibido_en)}`);
+    if (e.datos.alterno) {
+      const c = e.datos.captura ?? {};
+      partes2.push(`Bitácora en papel (falla técnica: ${c.motivo ?? '-'}). Hoja llenada ${fechaHora(c.generado_en)}; capturada ${fechaHora(e.hora_servidor)} por ${c.capturado_por ?? '-'}`
+        + `${c.autorizado_por ? `, con ${c.dias_atraso} días de atraso, autorizó ${c.autorizado_por} ("${c.autorizacion}")` : ''}`);
+    }
     if (ev.ip) partes2.push(`IP ${ev.ip}${ev.dispositivo ? ` · ${ev.dispositivo}` : ''}`);
     if (e.datos.hora_dispositivo) partes2.push(`Hora del dispositivo ${hora(e.datos.hora_dispositivo)}`);
     if ((e.datos.banderas ?? []).length) partes2.push(`Revisar: ${e.datos.banderas.map((b) => BANDERA[b] ?? b).join(', ')}`);
@@ -325,7 +330,7 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     return partes2.join('\n') || '-';
   };
   const LUGAR_CORTO = { oficina: 'Oficina', casa: 'Casa', otro: 'Otro lugar', campo: 'Campo', sin_dato: '' };
-  const ORIGEN = { kiosco: 'Kiosco', app: 'App', web: 'Web', demo: 'Demo' };
+  const ORIGEN = { kiosco: 'Kiosco', app: 'App', web: 'Web', demo: 'Demo', papel: 'Papel (alterno)' };
   tabla(
     [{ t: 'Fecha', w: 0.17 }, { t: 'Hora', w: 0.13 }, { t: 'Registro', w: 0.13 }, { t: muestraLugar ? 'Origen / lugar' : 'Origen', w: 0.11 }, { t: 'Evidencia', w: 0.38 }, { t: 'Evento', w: 0.08 }],
     checadas.map((e) => ({

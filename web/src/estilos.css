@@ -103,6 +103,8 @@ input, select, textarea {
 .kiosco-tipo.tipo-salida { background: #a3471d; border-color: #a3471d; }
 .kiosco-error { background: rgb(180 35 24 / 0.25); padding: 0.6rem 1rem; border-radius: 8px; margin: 0; }
 .kiosco-aviso { background: rgb(240 165 74 / 0.2); padding: 0.6rem 1rem; border-radius: 8px; max-width: 520px; margin: 0; }
+.kiosco-sin-conexion { margin: 0; padding: 0.7rem 1rem; text-align: center; font-weight: 600; background: #F0A54A; color: #1D1A14; }
+.kiosco-sin-conexion.enviando { background: rgb(255 255 255 / 0.15); color: inherit; font-weight: 500; }
 .pin-puntos { display: flex; gap: 1rem; }
 .pin-puntos span { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #fff; }
 .pin-puntos span.lleno { background: #fff; }
@@ -527,3 +529,11 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .exportar-formatos .boton-secundario { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; min-height: 64px; text-align: left; border-radius: 12px; }
 .exportar-formatos small { font-weight: 400; opacity: 0.8; }
 .exportar .autoridad { margin-top: 1.25rem; border-top: 1px solid var(--borde); padding-top: 1rem; }
+
+/* Registro alterno (bitácora en papel) */
+.registro-alterno-formato { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin: 0.75rem 0 1rem; }
+.registro-alterno-formato label { display: grid; gap: 0.3rem; }
+.registro-alterno-formato select, .registro-alterno-formato button { min-height: 44px; }
+.registro-alterno-hoja, .registro-alterno-horas { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.registro-alterno-horas { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.registro-alterno input[type=file] { min-height: 44px; padding: 0.5rem 0; }

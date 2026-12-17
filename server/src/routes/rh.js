@@ -20,6 +20,7 @@ import { VERSION_DOCUMENTOS, VERSIONES_CAMPO_VIGENTES } from '../documentos/conv
 import { generarExpediente } from '../expediente.js';
 import { csvCambios, csvIncidencias, csvJornadas, datosExportacion, documentoAutoridad, leerFiltros, pdfRegistro } from '../exportacion.js';
 import { limitador } from '../lib/limitador.js';
+import { alertasSinConexion, capturarRegistroAlterno, DIAS_MAX_ALTERNO, formatoPapel, registrosAlternos } from '../registroAlterno.js';
 import { alertasEnlaces, crearEnlace, restablecerNip } from '../lib/enlaces.js';
 import { convenioDe, resumenDe } from '../lib/firmar.js';
 import { rutasCampo } from './campo.js';
@@ -200,6 +201,7 @@ export function rutasRh(db) {
         mensaje: `${c.empleado} pidió una aclaración hace ${c.dias_habiles} días hábiles y sigue sin respuesta (máximo recomendado: ${DIAS_HABILES_ALERTA})`,
       })),
       ...(await alertasEnlaces(db, req.empresa.id)),
+      ...(await alertasSinConexion(db, req.empresa.id, req.empresa.zona_horaria)),
       ...filas.flatMap((f) => f.alertas.map((a) => ({ ...a, empleado_id: f.empleado.id }))),
       ...filas.flatMap((f) => alertasNom037(f.empleado, f.remoto)),
       ...semanas.map((s) => [s.empleado, comidasPorRevisar(s.jornadas).length]).filter(([, n]) => n > 0).map(([e, n]) => ({
@@ -846,6 +848,28 @@ export function rutasRh(db) {
     cambios: { tipo: 'text/csv; charset=utf-8', ext: 'csv', nombre: 'historial_cambios', armar: csvCambios },
     pdf: { tipo: 'application/pdf', ext: 'pdf', armar: pdfRegistro },
   };
+  // ---------- Registro alterno (lineamientos de la STPS) ----------
+  r.post('/registro-alterno', async (req, res) => {
+    const r2 = await capturarRegistroAlterno(db, req.empresa, req.body ?? {}, req.usuario);
+    if (r2.error) {
+      const { status, error, ...extra } = r2;
+      return res.status(status).json({ error, ...extra });
+    }
+    res.status(201).json(r2);
+  });
+  r.get('/registro-alterno', async (req, res) => {
+    const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.desde ?? '')) ? req.query.desde : sumarDias(fechaLocal(new Date(), req.empresa.zona_horaria), -60);
+    res.json({ dias_max: DIAS_MAX_ALTERNO, registros: await registrosAlternos(db, req.empresa.id, desde) });
+  });
+  // Hoja para imprimir y tener en la entrada por si falla la luz o la tablet.
+  r.get('/formato-papel', async (req, res) => {
+    const centroId = req.query.centro_id ? Number(req.query.centro_id) || -1 : null;
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.fecha ?? '')) ? req.query.fecha.split('-').reverse().join('/') : null;
+    const pdf = await formatoPapel(db, req.empresa, { centroId, fecha });
+    if (!pdf) return res.status(404).json({ error: 'Centro de trabajo no encontrado' });
+    res.type('application/pdf').set({ 'Cache-Control': 'private, no-store', 'Content-Disposition': 'attachment; filename="bitacora-en-papel.pdf"' }).send(pdf);
+  });
+
   r.get('/exportar', async (req, res) => {
     const f = FORMATOS[req.query.formato];
     if (!f) return res.status(400).json({ error: 'Formato: json, csv, incidencias, cambios o pdf' });
@@ -1315,7 +1339,7 @@ const TEXTO_BANDERA = {
   hora_dispositivo_no_cuadra: 'la hora del dispositivo no cuadra con la del servidor',
   secuencia_irregular: 'checada fuera de secuencia (p. ej. dos entradas seguidas)',
   fuera_de_zona: 'checó lejos del sitio esperado',
-  sin_conexion: 'registro enviado sin conexión (hora del teléfono)',
+  sin_conexion: 'registro enviado sin conexión (hora del dispositivo)',
   sin_ubicacion: 'checada de campo sin ubicación',
   gps_impreciso: 'ubicación poco precisa',
   sin_convenio: 'checó sin convenio firmado: no se guardó selfie ni ubicación',

@@ -291,7 +291,8 @@ export async function semanasDeEmpleados(db, empresa, empleados, lunes) {
     const aprobadas = propios.filter((e) => e.clase === 'correccion_aprobada');
     const corregidas = aprobadas.map((e) => e.id);
     const categorias = new Map(aprobadas.map((e) => [e.id, categoriaCorreccion(e.datos)]));
-    return { empleado: emp, lunes, domingo, jornadas, ausencias, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas, categorias };
+    const alternas = propios.filter((e) => e.clase === 'checada' && e.datos.alterno).map((e) => e.id);
+    return { empleado: emp, lunes, domingo, jornadas, ausencias, sueltas, semana, alertas: alertasSemana(semana, emp.nombre), banderas, corregidas, categorias, alternas };
   });
 }
 
@@ -520,6 +521,7 @@ export const VERSION_RESUMEN = 3;
  */
 export function armarResumen(s, zona, version = VERSION_RESUMEN) {
   const corregidas = new Set(s.corregidas ?? []);
+  const alternas = new Set(s.alternas ?? []);
   const v3 = version >= 3;
   const r = {
     version: v3 ? 3 : 2,
@@ -533,6 +535,8 @@ export function armarResumen(s, zona, version = VERSION_RESUMEN) {
         // Solo si lo hay: así no cambia la huella de las semanas ya enviadas sin permisos.
         ...(j.retardo_min && j.justificacion ? { retardo_con_permiso: true } : {}),
         ...(categorias.length ? { correcciones: categorias } : {}),
+        // Capturado de la bitácora en papel (registro alterno); solo si lo hay, para no cambiar huellas anteriores.
+        ...(v3 && j.checadas.some((id) => alternas.has(id)) ? { alterno: true } : {}),
       };
     }),
   };
@@ -827,6 +831,7 @@ export async function registrosParaTrabajador(db, empresa, empleadoId, dias) {
     registros: rows.filter((e) => !reemplazadas.has(e.id)).map((e) => ({
       id: e.id, tipo: e.datos.tipo, hora: e.hora, fecha: fechaLocal(e.hora, z), lugar: lugarDe(e),
       corregido: e.clase === 'correccion_aprobada', revision_pendiente: pendientePor.has(e.id),
+      ...(e.datos.alterno ? { alterno: true } : {}), ...(e.datos.sin_conexion ? { sin_conexion: true } : {}),
     })),
     incidencias: incidencias.map((i) => ({
       tipo: i.tipo, nombre: TIPOS_INCIDENCIA[i.tipo]?.nombre ?? i.tipo, desde: i.desde, hasta: i.hasta,

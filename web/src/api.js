@@ -75,9 +75,12 @@ export const plataforma = {
 export const enlaceKiosco = (token) => `${location.origin}${location.pathname}#/kiosco?activar=${encodeURIComponent(token)}`;
 
 export const kiosco = {
-  info: () => pedir('GET', '/kiosco/info', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
-  identificar: (pin) => pedir('POST', '/kiosco/identificar', { body: { pin }, headers: { 'x-kiosco-token': tokens.kiosco() } }),
-  checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
+  // Con plazo: si el servidor no contesta, la tablet sigue sin conexión en vez de quedarse esperando.
+  info: () => pedir('GET', '/kiosco/info', { headers: { 'x-kiosco-token': tokens.kiosco() }, signal: AbortSignal.timeout(8000) }),
+  identificar: (pin) => pedir('POST', '/kiosco/identificar', { body: { pin }, headers: { 'x-kiosco-token': tokens.kiosco() }, signal: AbortSignal.timeout(8000) }),
+  checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() }, signal: AbortSignal.timeout(20000) }),
+  llave: () => pedir('GET', '/kiosco/llave', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
+  checarSinConexion: (datos) => pedirK('/kiosco/checar-sin-conexion', datos),
   aviso: () => pedir('GET', '/kiosco/aviso', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   correccion: (datos) => pedir('POST', '/kiosco/correccion', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
   // Firmar en la tablet lo pendiente (semana o convenio). Cada llamada lleva el PIN.
@@ -98,6 +101,8 @@ function pedirK(ruta, body) { return pedir('POST', ruta, { body, headers: { 'x-k
 
 /** Motivos frecuentes para pedir revisión de una checada. */
 export const MOTIVO_PERMISO = 'Tenía permiso para llegar tarde';
+/** ¿Falló por no haber conexión (y no porque el servidor respondiera un error)? */
+export const sinConexion = (e) => !(e instanceof ErrorApi) || e.status === 502 || e.status === 503 || e.status === 504;
 export const MOTIVOS_REVISION = ['El PIN no entró a la primera', 'La tablet estaba lenta o sin conexión', 'Había fila para checar', 'Olvidé checar', MOTIVO_PERMISO];
 
 export const rh = {
@@ -176,6 +181,13 @@ export const rh = {
     const r = await fetch('/api/rh/exportar/autoridad', { method: 'POST', headers: { ...rhHeaders(), 'content-type': 'application/json' }, body: JSON.stringify(datos) });
     const nombre = await bajarArchivo(r, 'documento-autoridad.zip');
     return { nombre, huella: r.headers.get('x-manifiesto-sha256'), evento: r.headers.get('x-evento-bitacora') };
+  },
+  /** Registro alterno: captura de la bitácora en papel y la hoja para imprimir. */
+  registroAlterno: (datos) => pedir('POST', '/rh/registro-alterno', { body: datos, headers: rhHeaders() }),
+  registrosAlternos: () => pedir('GET', '/rh/registro-alterno', { headers: rhHeaders() }),
+  async formatoPapel(centroId) {
+    const r = await fetch(`/api/rh/formato-papel${centroId ? `?centro_id=${centroId}` : ''}`, { headers: rhHeaders() });
+    return bajarArchivo(r, 'bitacora-en-papel.pdf');
   },
   nomina: (semana) => pedir('GET', `/rh/nomina.csv?semana=${semana}`, { headers: rhHeaders() }),
   prenomina: (desde, hasta) => pedir('GET', `/rh/prenomina?desde=${desde}&hasta=${hasta}`, { headers: rhHeaders() }),

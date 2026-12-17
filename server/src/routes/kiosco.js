@@ -2,6 +2,8 @@
 import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
 import { guardarFoto } from '../lib/almacen.js';
+import { abrirSobre, llaveKiosco } from '../lib/llaveKiosco.js';
+import { horaDeEnvio, ID_CLIENTE } from '../lib/campo.js';
 import { hashToken, indicePin } from '../lib/seguridad.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { convenioDe, firmarConvenio, firmarSemana, objetarSemana, pendientesDe, resumenDe, resumenVigente } from '../lib/firmar.js';
@@ -10,6 +12,7 @@ import { guardarNip, usarNipTablet } from '../lib/enlaces.js';
 import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js';
 import {
   instanteLocal, obtenerEmpresa, pedirAclaracion, registrosParaTrabajador, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
+  ultimaChecadaAntes,
 } from '../servicios.js';
 import { diasAclaracion, marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
 
@@ -37,27 +40,105 @@ export function rutasKiosco(db) {
     next();
   });
 
-  async function buscarPorPin(req, res) {
+  /** { emp } o { status, error }. Cuenta los PIN incorrectos por centro: muchos seguidos bloquean unos minutos. */
+  async function encontrarPorPin(centro, valor) {
     const ahora = Date.now();
-    const recientes = (fallos.get(req.centro.id) ?? []).filter((t) => ahora - t < VENTANA_MS);
-    if (recientes.length >= INTENTOS_MAX) {
-      res.status(429).json({ error: 'Demasiados PIN incorrectos. Espera unos minutos.' });
-      return null;
-    }
-    const pin = String(req.body?.pin ?? '');
+    const recientes = (fallos.get(centro.id) ?? []).filter((t) => ahora - t < VENTANA_MS);
+    if (recientes.length >= INTENTOS_MAX) return { status: 429, error: 'Demasiados PIN incorrectos. Espera unos minutos.' };
+    const pin = String(valor ?? '');
     const { rows: [emp] } = /^\d{4,8}$/.test(pin)
       ? await db.query(
         `SELECT id, nombre, modalidad, hora_entrada, sin_evidencia, exento, registro_voluntario FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
-        [req.centro.empresa_id, indicePin(req.centro.empresa_id, pin)],
+        [centro.empresa_id, indicePin(centro.empresa_id, pin)],
       )
       : { rows: [] };
     if (!emp) {
-      fallos.set(req.centro.id, [...recientes, ahora]);
-      res.status(404).json({ error: 'PIN no encontrado' });
-      return null;
+      fallos.set(centro.id, [...recientes, ahora]);
+      return { status: 404, error: 'PIN no encontrado' };
     }
-    return emp;
+    return { emp };
   }
+
+  async function buscarPorPin(req, res) {
+    const r2 = await encontrarPorPin(req.centro, req.body?.pin);
+    if (r2.emp) return r2.emp;
+    res.status(r2.status).json({ error: r2.error });
+    return null;
+  }
+
+  // ---------- Sin conexión (lineamientos de la STPS) ----------
+  // La tablet guarda la llave pública y con ella cifra PIN y foto de cada registro que hace sin internet.
+  r.get('/llave', async (req, res) => {
+    res.json({ publica: (await llaveKiosco(db)).publica, algoritmo: 'RSA-OAEP-256 + AES-256-GCM' });
+  });
+
+  const yaRecibido = async (q, empresaId, idCliente) => (await q.query(
+    `SELECT id, clase, hora, datos FROM bitacora WHERE empresa_id = $1 AND datos->>'id_cliente' = $2 ORDER BY id LIMIT 1`, [empresaId, idCliente],
+  )).rows[0];
+  const respuestaSinConexion = (e) => (e.clase === 'checada'
+    ? { resultado: 'registrado', id: e.id, tipo: e.datos.tipo, hora: e.hora, banderas: e.datos.banderas ?? [] }
+    : { resultado: 'no_aplicado', motivo: e.datos.motivo, id: e.id });
+
+  // Registro hecho sin conexión que la tablet envía al volver el internet. Reenviar nunca duplica (id_cliente).
+  // Si el PIN ya no existe o la persona no registra, no se pierde: queda una nota para RH y la tablet lo da por enviado.
+  r.post('/checar-sin-conexion', async (req, res) => {
+    const b = req.body ?? {};
+    const c = req.centro;
+    const idCliente = String(b.id_cliente ?? '');
+    if (!ID_CLIENTE.test(idCliente)) return res.status(400).json({ error: 'Falta el identificador del registro' });
+    const previo = await yaRecibido(db, c.empresa_id, idCliente);
+    if (previo) return res.json(respuestaSinConexion(previo));
+
+    const sobre = await abrirSobre(db, b.sobre ?? {});
+    if (!sobre || sobre.id_cliente !== idCliente || !TIPOS_CHECADA.includes(sobre.tipo)) {
+      return res.status(400).json({ error: 'No se pudo leer el registro guardado en la tablet' });
+    }
+    const h = new Date(b.hora_dispositivo ?? NaN);
+    const e = new Date(b.enviado_en ?? NaN);
+    if (Number.isNaN(+h) || Number.isNaN(+e) || h > e) return res.status(400).json({ error: 'Hora del dispositivo inválida' });
+    const envio = horaDeEnvio({ sin_conexion: true, hora_dispositivo: h.toISOString(), enviado_en: e.toISOString() });
+
+    let emp = null;
+    let motivo = envio.error ? 'vencido' : null;
+    if (!motivo) {
+      const p = await encontrarPorPin(c, sobre.pin);
+      if (p.status === 429) return res.status(429).json({ error: p.error });
+      emp = p.emp ?? null;
+      motivo = !emp ? 'pin_desconocido' : noRegistra(emp) ? 'no_registra' : null;
+    }
+    const evidencia = (!motivo && !emp.sin_evidencia && await guardarFoto(sobre.foto)) || {};
+    const comun = { centro_id: c.id, hora_dispositivo: h.toISOString(), id_cliente: idCliente };
+
+    try {
+      const evento = await db.transaction(async (tx) => {
+        await tx.query(`SELECT 1 FROM cadena_cabeza WHERE empresa_id = $1 FOR UPDATE`, [c.empresa_id]);
+        const ya = await yaRecibido(tx, c.empresa_id, idCliente);
+        if (ya) return ya;
+        if (motivo) {
+          return agregarEvento(tx, {
+            empresa_id: c.empresa_id, empleado_id: emp?.id ?? null, clase: 'nota',
+            datos: {
+              asunto: 'sin_conexion_no_aplicado', motivo, tipo: sobre.tipo, canal: 'tablet', ...comun,
+              enviado_en: e.toISOString(), recibido_en: new Date().toISOString(),
+            },
+          });
+        }
+        const banderas = [...envio.banderas];
+        if (!evidencia.foto_sha256 && !emp.sin_evidencia) banderas.push('sin_foto');
+        const ultima = await ultimaChecadaAntes(tx, c.empresa_id, emp.id, envio.hora);
+        if (!secuenciaValida(ultima?.datos.tipo, sobre.tipo)) banderas.push('secuencia_irregular');
+        return agregarEvento(tx, {
+          empresa_id: c.empresa_id, empleado_id: emp.id, clase: 'checada', hora: envio.hora,
+          datos: { tipo: sobre.tipo, origen: 'kiosco', lugar: 'oficina', ...marcaVoluntario(emp), ...comun, ...envio.datos, evidencia, banderas },
+        });
+      });
+      res.status(previo ? 200 : 201).json(respuestaSinConexion(evento));
+    } catch (err) {
+      const ya = err.code === '23505' ? await yaRecibido(db, c.empresa_id, idCliente) : null;
+      if (!ya) throw err;
+      res.json(respuestaSinConexion(ya));
+    }
+  });
 
   r.get('/info', (req, res) => {
     res.json({ centro: req.centro.nombre, empresa: req.centro.empresa, domicilio: req.centro.domicilio, hora_servidor: new Date() });

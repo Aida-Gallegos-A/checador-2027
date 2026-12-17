@@ -11,7 +11,7 @@ import { hashToken } from '../lib/seguridad.js';
 
 const VARIABLES = ['APP_SECRET', 'PGLITE_DIR', 'STORAGE_DIR', 'RESPALDOS_DIR', 'APP_URL', 'NODE_ENV', 'MODO_DEMO', 'SEMBRAR_DEMO', 'SIMULAR_ANIO', 'DATABASE_URL'];
 const DATOS = /^datos-\d{8}-\d{9}\.json\.gz$/;
-const FOTO = /^[0-9a-f]{64}\.(jpg|png|webp)$/;
+const FOTO = /^[0-9a-f]{64}\.(jpg|png|webp|pdf)$/; // pdf: escaneo de la bitácora en papel
 
 export const llaveActual = async (db) => (await db.query(`SELECT * FROM copia_externa WHERE activa ORDER BY id DESC LIMIT 1`)).rows[0] ?? null;
 

@@ -10,6 +10,7 @@ import Campo from './Campo.jsx';
 import Hoy from './Hoy.jsx';
 import Prenomina from './Prenomina.jsx';
 import Incidencia from '../components/Incidencia.jsx';
+import RegistroAlterno from '../components/RegistroAlterno.jsx';
 import Exportar from '../components/Exportar.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
@@ -159,7 +160,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
         {seccion === 'resumen' && datos && <div className={cargando ? 'contenido-cargando' : ''}><Resumen datos={datos} semana={semana} esActual={semana === semanaHoy} onCambio={recargar} onAviso={setAviso} /></div>}
         {seccion === 'hoy' && <Hoy onAviso={setAviso} />}
         {seccion === 'empleados' && <Empleados version={version} empresa={datos?.empresa} onCambio={recargar} onAviso={setAviso} />}
-        {seccion === 'correcciones' && <Correcciones version={version} onCambio={recargar} onAviso={setAviso} />}
+        {seccion === 'correcciones' && <><Correcciones version={version} onCambio={recargar} onAviso={setAviso} /><RegistroAlterno usuario={usuario} onCambio={recargar} onAviso={setAviso} /></>}
         {seccion === 'firmas' && semana && <Firmas semana={semana} version={version} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'integridad' && semana && <Integridad semana={semana} />}
         {seccion === 'empresa' && <Empresa onCambio={recargar} onAviso={setAviso} />}

@@ -13,7 +13,7 @@ import { estadoFirmas, historialIncidencias, semanasDeEmpleados } from './servic
 import { crearZip } from './lib/zip.js';
 
 /** Versión del formato. Cambia el número mayor si se quita o cambia un campo; el menor si solo se agregan. */
-export const SCHEMA_VERSION = '1.0';
+export const SCHEMA_VERSION = '1.1';
 export const PERIODO_MAX_DIAS = 400;
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -127,6 +127,13 @@ export async function datosExportacion(db, empresa, filtros) {
     evento: e.id, trabajador_id: e.empleado_id, tipo: e.datos.tipo, hora_local: local(e.hora), hora_servidor: local(e.hora_servidor),
     origen: e.clase === 'correccion_aprobada' ? 'correccion' : e.datos.origen ?? null, reemplaza_a: e.datos.reemplaza ?? null,
     lugar: e.datos.lugar ?? null, banderas: e.datos.banderas ?? [], huella: e.hash,
+    // 1.1: cómo llegó el registro cuando no fue en línea.
+    sin_conexion: e.datos.sin_conexion === true, hora_dispositivo: e.datos.hora_dispositivo ? local(new Date(e.datos.hora_dispositivo)) : null,
+    alterno: e.datos.alterno ? {
+      motivo: e.datos.captura?.motivo ?? null, hoja_llenada: e.datos.captura?.generado_en ? local(new Date(e.datos.captura.generado_en)) : null,
+      capturado_por: e.datos.captura?.capturado_por ?? null, dias_atraso: e.datos.captura?.dias_atraso ?? null,
+      autorizado_por: e.datos.captura?.autorizado_por ?? null, evidencia_sha256: e.datos.evidencia?.foto_sha256 ?? null,
+    } : null,
   }));
 
   // Incidencias, también las canceladas. De una incapacidad: fechas, tipo y folio, nada más.

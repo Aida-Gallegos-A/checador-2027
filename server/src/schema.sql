@@ -413,3 +413,15 @@ ALTER TABLE empresas DROP CONSTRAINT IF EXISTS empresas_dias_aclaracion_check;
 ALTER TABLE empresas ADD CONSTRAINT empresas_dias_aclaracion_check CHECK (dias_aclaracion BETWEEN 15 AND 60);
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS nip_fallos_tablet int NOT NULL DEFAULT 0;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS nip_bloqueado_tablet_hasta timestamptz;
+
+-- Lineamientos STPS, fase 6: registro alterno.
+-- Llave del servidor con la que la tablet cifra el PIN y la foto de los registros que guarda sin conexión.
+-- La privada va cifrada con una llave derivada de APP_SECRET.
+CREATE TABLE IF NOT EXISTS llave_kiosco (
+  id               int PRIMARY KEY CHECK (id = 1),
+  publica          text NOT NULL,
+  privada_cifrada  jsonb NOT NULL,
+  creada_en        timestamptz NOT NULL DEFAULT now()
+);
+-- Un registro de la tablet sin conexión se reconoce por su id_cliente aunque no se haya encontrado a la persona.
+CREATE INDEX IF NOT EXISTS bitacora_empresa_id_cliente ON bitacora (empresa_id, (datos->>'id_cliente')) WHERE datos->>'id_cliente' IS NOT NULL;

@@ -36,7 +36,7 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 const dirFotos = () => path.join(dirAlmacen(), 'fotos');
 const dirEmpresa = (id) => path.join(dirRespaldos(), `empresa-${Number(id)}`);
 const ARCHIVO = /^datos-\d{8}-\d{9}\.json\.gz$/;
-const FOTO = /^[0-9a-f]{64}\.(jpg|png|webp)$/;
+const FOTO = /^[0-9a-f]{64}\.(jpg|png|webp|pdf)$/; // pdf: escaneo de la bitácora en papel
 
 /** Foto exacta de los datos de una empresa en un momento. */
 export async function leerEmpresa(db, empresaId) {

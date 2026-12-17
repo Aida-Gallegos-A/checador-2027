@@ -80,7 +80,7 @@ export default function MisRegistrosLista({ d, onEnviar, onActividad = () => {} 
         {dias.filter((f) => porDia[f].length).map((f) => porDia[f].map((r) => (
           <li key={r.id}>
             <span>{fechaCorta(f)} · {hora(r.hora)}</span>
-            <span>{TIPOS[r.tipo]}{r.lugar && !['oficina', 'sin_dato'].includes(r.lugar) ? ` · ${LUGARES[r.lugar] ?? r.lugar}` : ''}</span>
+            <span>{TIPOS[r.tipo]}{r.lugar && !['oficina', 'sin_dato'].includes(r.lugar) ? ` · ${LUGARES[r.lugar] ?? r.lugar}` : ''}{r.alterno ? ' · hoja en papel' : r.sin_conexion ? ' · sin conexión' : ''}</span>
             <span className="tenue">{r.corregido ? 'Corregido por RH' : r.revision_pendiente ? 'Revisión pendiente' : ''}</span>
             {!r.revision_pendiente && !form && (
               <button className="enlace" onClick={() => setForm({

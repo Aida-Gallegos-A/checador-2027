@@ -15,7 +15,7 @@ export default function DetalleSemana({ r }) {
                 <tr key={x.fecha}>
                   <td>{fechaCorta(x.fecha)}</td>
                   <td>{x.entrada} a {x.salida ?? <span className="texto-critico">sin salida</span>}
-                    <small className="tenue">{[x.comida_min ? `comida ${minutosTexto(x.comida_min)}` : 'sin comida', x.retardo_min && `retardo ${minutosTexto(x.retardo_min)}${x.retardo_con_permiso ? ' con permiso' : ''}`, x.corregida && (x.correcciones ? `con corrección aprobada (${x.correcciones.map((c) => CATEGORIAS_CORRECCION[c]?.toLowerCase() ?? c).join(', ')})` : 'con corrección aprobada')].filter(Boolean).join(' · ')}</small></td>
+                    <small className="tenue">{[x.comida_min ? `comida ${minutosTexto(x.comida_min)}` : 'sin comida', x.retardo_min && `retardo ${minutosTexto(x.retardo_min)}${x.retardo_con_permiso ? ' con permiso' : ''}`, x.corregida && (x.correcciones ? `con corrección aprobada (${x.correcciones.map((c) => CATEGORIAS_CORRECCION[c]?.toLowerCase() ?? c).join(', ')})` : 'con corrección aprobada'), x.alterno && 'capturado de la bitácora en papel (falla técnica)'].filter(Boolean).join(' · ')}</small></td>
                   <td><strong>{hm(x.trabajado_min)} h</strong></td>
                 </tr>
               ))}

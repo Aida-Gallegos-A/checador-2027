@@ -113,7 +113,7 @@ test('JSON: schema_version, datos de la STPS, filtros y nada de otra empresa', a
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-disposition'), /attachment/);
   const d = r.body;
-  assert.equal(d.schema_version, '1.0');
+  assert.equal(d.schema_version, '1.1');
   assert.deepEqual(d.empresa, { razon_social: 'Empresa A', rfc: 'EMP010101AA0', registro_patronal: 'Y5412345109' });
   assert.deepEqual(d.trabajadores.map((t) => t.nombre).sort(), ['Ana Norte', 'Beto Sur']);
   assert.ok(!JSON.stringify(d).includes('Carla'), 'nada de la empresa B');
@@ -185,7 +185,7 @@ test('documento para la autoridad: ZIP con manifiesto SHA-256 registrado en la b
   const zip = leerZip(r.body);
   assert.deepEqual(Object.keys(zip).sort(), ['LEEME.txt', 'historial_cambios.csv', 'incidencias.csv', 'jornadas.csv', 'manifiesto.json', 'registro_jornada.json', 'registro_jornada.pdf']);
   const m = JSON.parse(zip['manifiesto.json']);
-  assert.equal(m.schema_version, '1.0');
+  assert.equal(m.schema_version, '1.1');
   assert.equal(m.motivo, 'Inspección STPS, oficio 123/2027');
   for (const [n, info] of Object.entries(m.archivos)) assert.equal(sha(zip[n]), info.sha256, `huella de ${n}`);
   const huella = sha(zip['manifiesto.json']);
