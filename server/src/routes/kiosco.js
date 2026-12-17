@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { agregarEvento } from '../lib/cadena.js';
 import { guardarFoto } from '../lib/almacen.js';
 import { abrirSobre, llaveKiosco } from '../lib/llaveKiosco.js';
+import { guiaDeEmpresa, registrarConstancia } from '../capacitacion.js';
 import { horaDeEnvio, ID_CLIENTE } from '../lib/campo.js';
 import { hashToken, indicePin } from '../lib/seguridad.js';
 import { estadoCuenta } from '../lib/cuenta.js';
@@ -138,6 +139,17 @@ export function rutasKiosco(db) {
       if (!ya) throw err;
       res.json(respuestaSinConexion(ya));
     }
+  });
+
+  // ---------- Capacitación (lineamientos de la STPS) ----------
+  r.get('/guia', async (req, res) => res.json(guiaDeEmpresa(await obtenerEmpresa(db, req.centro.empresa_id))));
+  // Al terminar la guía, el trabajador confirma con su PIN: queda su constancia con fecha, canal y versión.
+  r.post('/capacitacion', async (req, res) => {
+    const emp = await buscarPorPin(req, res);
+    if (!emp) return;
+    const x = await registrarConstancia(db, await obtenerEmpresa(db, req.centro.empresa_id), emp, req.body ?? {}, { canal: 'tablet', metodo: 'pin', centro_id: req.centro.id });
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    res.status(201).json({ ...x, empleado: { nombre: emp.nombre } });
   });
 
   r.get('/info', (req, res) => {

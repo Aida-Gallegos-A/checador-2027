@@ -17,6 +17,7 @@ import { estadoCuenta } from '../lib/cuenta.js';
 import { avisoPrivacidad } from '../documentos/convenio.js';
 import { configuracion } from '../lib/whatsapp.js';
 import { nipDesdeApp, usarNipDispositivo } from '../lib/enlaces.js';
+import { estadoTrabajadores, guiaDeEmpresa, registrarConstancia } from '../capacitacion.js';
 import { convenioDe, firmarConvenio, firmarSemana, objetarSemana, pendientesDe, resumenDe, resumenVigente } from '../lib/firmar.js';
 import { clavePublica, pushConfigurado, suscripcionValida } from '../lib/push.js';
 import { guardarFoto } from '../lib/almacen.js';
@@ -476,6 +477,20 @@ export function rutasYo(db) {
   });
 
   // Crear o cambiar el NIP de firma desde la app (para cambiarlo pide el actual).
+  // ---------- Capacitación (lineamientos de la STPS) ----------
+  r.get('/guia', async (req, res) => {
+    const [t] = await estadoTrabajadores(db, req.empresa, req.trabajador.id);
+    const { rows: [e] } = await db.query(`SELECT nip_hash IS NOT NULL AS tiene FROM empleados WHERE id = $1`, [req.trabajador.id]);
+    res.json({ ...guiaDeEmpresa(req.empresa), constancia: t?.capacitacion ?? null, tiene_nip: e.tiene });
+  });
+  r.post('/capacitacion', async (req, res) => {
+    const v = await usarNipDispositivo(db, req.trabajador, req.body?.nip);
+    if (v.error) return fallo(res, v);
+    const x = await registrarConstancia(db, req.empresa, req.trabajador, req.body ?? {}, { canal: 'app', metodo: 'nip', dispositivo_id: req.trabajador.dispositivo_id, ip: req.ip });
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    res.status(201).json(x);
+  });
+
   r.post('/nip', async (req, res) => {
     const x = await nipDesdeApp(db, req.trabajador, { actual: req.body?.actual, nuevo: req.body?.nip });
     if (x.error) return fallo(res, x);

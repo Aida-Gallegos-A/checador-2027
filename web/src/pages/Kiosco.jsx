@@ -4,6 +4,7 @@ import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
 import KioscoFirma from './KioscoFirma.jsx';
 import KioscoRegistros from '../components/KioscoRegistros.jsx';
+import GuiaPantallas from '../components/GuiaPantallas.jsx';
 import { ErrorApi, fechaCorta, hora, horaInput, kiosco, minutosTexto, MOTIVOS_REVISION, sinConexion, TIPOS, tokens } from '../api.js';
 import { actualizarLlave, enviarPendientes, guardarSinConexion, pendientes } from '../colaKiosco.js';
 
@@ -47,11 +48,29 @@ export default function Kiosco() {
   const [firma, setFirma] = useState(null); // pendientes por firmar en la tablet
   const [nip, setNip] = useState('');
   const [registros, setRegistros] = useState(null); // «Mis registros» abiertos con PIN y NIP
+  const [guia, setGuia] = useState(null); // guía de capacitación
+  const [constancia, setConstancia] = useState(null);
 
   const reiniciar = useCallback(() => {
     setPaso('tipo'); setTipo(null); setPin(''); setEmpleado(null); setAviso(null); setError(null); setResultado(null); setFirma(null);
-    setNip(''); setRegistros(null);
+    setNip(''); setRegistros(null); setGuia(null); setConstancia(null);
   }, []);
+
+  async function abrirGuia() {
+    setError(null);
+    try { setGuia(await kiosco.guia()); setPaso('guia'); } catch (e) { setError(e.message); }
+  }
+
+  // Al terminar la guía, el PIN confirma la constancia de capacitación.
+  async function confirmarCapacitacion(valor) {
+    try {
+      setConstancia(await kiosco.capacitacion(valor, guia));
+      setPaso('guia_lista');
+    } catch (e) {
+      setPin('');
+      setError(e instanceof ErrorApi && e.status === 404 ? 'PIN no encontrado. Intenta de nuevo.' : e.message);
+    }
+  }
 
   // Conexión: al abrir, cada 30 s y cuando el sistema avisa que volvió. Con conexión se envía lo guardado.
   const revisarConexion = useCallback(async () => {
@@ -91,7 +110,7 @@ export default function Kiosco() {
   }, [paso, pin, nip, empleado, reiniciar]);
 
   useEffect(() => {
-    if (paso !== 'listo' && paso !== 'revision_enviada') return;
+    if (paso !== 'listo' && paso !== 'revision_enviada' && paso !== 'guia_lista') return;
     // Con algo por firmar se deja más tiempo para decidir; si no toca nada, queda para el siguiente registro.
     const t = setTimeout(reiniciar, paso === 'listo' && resultado?.pendientes?.length ? INACTIVIDAD_MS : CONFIRMACION_MS);
     return () => clearTimeout(t);
@@ -141,6 +160,7 @@ export default function Kiosco() {
   async function identificar(valor) {
     setError(null);
     if (!enLinea && (tipo === 'firmar' || tipo === 'registros')) { setPin(''); setError('Sin conexión: esto necesita internet. Tu registro de entrada y salida sí funciona.'); return; }
+    if (tipo === 'capacitacion') return confirmarCapacitacion(valor);
     if (tipo === 'firmar') return abrirFirma(valor);
     if (tipo === 'registros') { setPaso('nip'); return; }
     if (!enLinea) return seguirSinConexion();
@@ -221,6 +241,7 @@ export default function Kiosco() {
             <div className="kiosco-extras">
               <button className="boton-secundario boton-grande kiosco-firmar" onClick={() => { setTipo('firmar'); setPaso('pin'); setError(null); }}>Tengo algo por firmar</button>
               <button className="boton-secundario boton-grande kiosco-mis-registros" onClick={() => { setTipo('registros'); setPaso('pin'); setError(null); }}>Mis registros</button>
+              <button className="boton-secundario boton-grande kiosco-guia" onClick={abrirGuia}>Cómo usar el registro</button>
             </div>
           )}
           {info && <AvisoEmpresa empresa={`${info.empresa}${info.domicilio ? `, ${info.domicilio},` : ''}`} cargar={kiosco.aviso}
@@ -230,8 +251,9 @@ export default function Kiosco() {
 
       {paso === 'pin' && (
         <section className="kiosco-centro">
-          <p className="sobretitulo">{tipo === 'firmar' ? 'Firmar pendientes' : tipo === 'registros' ? 'Mis registros' : TIPOS[tipo]}</p>
+          <p className="sobretitulo">{tipo === 'firmar' ? 'Firmar pendientes' : tipo === 'registros' ? 'Mis registros' : tipo === 'capacitacion' ? 'Constancia de capacitación' : TIPOS[tipo]}</p>
           <h1>Teclea tu PIN</h1>
+          {tipo === 'capacitacion' && <p className="kiosco-frase">Con tu PIN confirmas: «{guia?.frase}».</p>}
           <div className="pin-puntos" aria-label={`${pin.length} dígitos`}>
             {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? 'lleno' : ''} />)}
           </div>
@@ -264,6 +286,21 @@ export default function Kiosco() {
       )}
 
       {paso === 'registros' && registros && <KioscoRegistros pin={pin} nip={nip} datos={registros} alSalir={reiniciar} />}
+
+      {paso === 'guia' && guia && (
+        <section className="kiosco-centro kiosco-guia-hoja">
+          <GuiaPantallas guia={guia} inactividadMs={120_000} alSalir={reiniciar} textoTerminar="Terminé: confirmar con mi PIN"
+            alTerminar={() => { setTipo('capacitacion'); setPin(''); setPaso('pin'); }} />
+        </section>
+      )}
+
+      {paso === 'guia_lista' && constancia && (
+        <section className="kiosco-centro kiosco-listo">
+          <div className="palomita" aria-hidden>✓</div>
+          <h1>Listo, {constancia.empleado.nombre.split(' ')[0]}</h1>
+          <p>Quedó tu constancia de capacitación del registro de jornada.</p>
+        </section>
+      )}
 
       {paso === 'camara' && empleado.sinConexion && (
         <section className="kiosco-centro">

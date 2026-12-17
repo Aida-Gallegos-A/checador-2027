@@ -6,7 +6,7 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 6 (registro alterno: tablet sin internet y bitácora en papel).
+Última actualización: fase 7 (capacitación, contratos y panel «Cumplimiento STPS»).
 
 ## Calendario, tamaño y exentos
 
@@ -62,8 +62,9 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 |---|---|---|
 | Consultar sus registros | Cumple | «Mis registros» en Mi checador y en la tablet (con PIN y NIP de firma; se cierra tras 1 minuto sin uso). Muestra registros, incidencias y aclaraciones del plazo. La consulta en la tablet queda en la bitácora (`registros_consultados`) | — |
 | Pedir aclaración dentro de 15 días | Cumple | Plazo `empresas.dias_aclaracion`: 15 por omisión, la empresa lo puede ampliar hasta 60 y nunca bajar de 15 (cambio en la bitácora). Mi checador y «Mis registros» de la tablet lo aplican. RH ve cuántos días hábiles lleva cada aclaración pendiente y una alerta a los 5. 5 NIP incorrectos en la tablet bloquean «Mis registros» 15 minutos (queda en la bitácora) | — |
-| Capacitación | No cumple | Fase 7 |
-| Contratos ajustados | No cumple | Fase 7 |
+| Capacitación | Cumple | Guía corta de 4 pantallas (cómo registrar; faltas, permisos e incapacidades; aclaraciones; consultar registros y firmar la semana) en la tablet («Cómo usar el registro») y en Mi checador. Al terminarla, el trabajador confirma «Recibí la capacitación del registro de jornada» con su PIN (tablet) o su NIP de firma (Mi checador): queda la constancia en la bitácora (`capacitacion`) con fecha, canal, versión y huella del texto de la guía. RH registra la capacitación presencial (fecha, quién la impartió, asistentes y, si quiere, la lista firmada). Ambas salen en el expediente | — |
+| Contratos ajustados | Cumple | Por trabajador, RH registra «Contrato ajustado al registro electrónico» con la fecha y, si quiere, el archivo (nota `contrato_ajustado`; se puede volver a marcar pendiente y queda el historial). La versión aceptada del aviso de privacidad sale de la firma del convenio, y el panel avisa si es anterior a la vigente | Cláusula sugerida para el contrato: [TEXTO LEGAL PENDIENTE – ABOGADO] |
+| Panel «Cumplimiento STPS» | Cumple | Pestaña en el panel de RH: categoría de la empresa y fecha de obligatoriedad con días restantes; % con CURP y puesto, con convenio firmado, capacitados y con contrato ajustado; aclaraciones pendientes y su antigüedad; estado de la bitácora; lista de pendientes con un botón que lleva a donde se resuelve | — |
 | Esquema híbrido | Cumple | — |
 | Conservar hasta un año después de la baja | No cumple: el cierre permite eliminar a los 30 días | Fase 8 (decisión: un año desde el cierre) |
 | Entrega a la autoridad | Cumple | «Documento para la autoridad»: ZIP con PDF, JSON y CSV más un manifiesto SHA-256; la entrega queda en la bitácora (`documento_autoridad`) con la huella del manifiesto. Funciona también con el panel limitado | — |
@@ -75,6 +76,8 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 - **Tablet sin internet.** Guarda el PIN cifrado con una llave pública del servidor y no muestra el nombre mientras no hay conexión (fase 6).
 - **Registro alterno.** La categoría «falla técnica» va en cada hora capturada de la hoja; no se crea además una incidencia del día, porque la incidencia se usa para días sin registro. Los 15 días se cuentan en días naturales desde la fecha de la hoja. Una persona no puede tener en una hoja más de 18 horas entre su primera y su última hora (un turno puede cruzar la medianoche). Si un registro de la tablet sin conexión tarda más de 7 días en llegar no se aplica (misma regla que Mi checador): RH lo ve como alerta y lo captura como corrección.
 - **Llave de la tablet.** Es una sola llave del servidor; la privada se guarda cifrada con una llave derivada de `APP_SECRET`. Si `APP_SECRET` cambia, los registros que una tablet tenga guardados sin enviar ya no se pueden leer: cambiarla solo con las tablets al día.
+- **Capacitación en Mi checador.** Se confirma con el NIP de firma (no con el PIN de la tablet, que en el celular no se usa); si aún no tiene NIP, lo crea ahí mismo. Si la guía cambia de versión, la constancia anterior sigue valiendo para la versión que recibió; el panel cuenta como capacitado a quien tenga cualquier constancia.
+- **Porcentajes del panel.** CURP y puesto se miden sobre todos los activos; convenio, capacitación y contrato, sobre quienes registran (los exentos que no registran no cuentan).
 - **«Mis registros» en la tablet.** Pide el PIN y además el NIP de firma (fase 4).
 - **Exentos.** Siguen contando para el tamaño de la empresa. La exención es solo del registro electrónico: si registran, sus horas cuentan igual.
 - **Incapacidades viejas con motivo libre.** No se pueden editar (la bitácora no se toca), así que el motivo se oculta en todo lo que se muestra o se imprime.

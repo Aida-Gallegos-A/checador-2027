@@ -537,3 +537,30 @@ details summary { cursor: pointer; font-weight: 600; margin: 0.75rem 0; }
 .registro-alterno-hoja, .registro-alterno-horas { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .registro-alterno-horas { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 .registro-alterno input[type=file] { min-height: 44px; padding: 0.5rem 0; }
+
+/* Guía del registro de jornada (capacitación) */
+.guia { display: grid; gap: 0.75rem; text-align: left; }
+.guia h2 { margin: 0; }
+.guia ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.5rem; line-height: 1.45; }
+.guia-puntos { display: flex; gap: 0.4rem; justify-content: center; }
+.guia-puntos span { width: 10px; height: 10px; border-radius: 50%; background: #c9d3ce; }
+.guia-puntos span.activo { background: #3dbb8c; width: 22px; border-radius: 5px; }
+.guia .acciones { justify-content: space-between; }
+.kiosco-guia-hoja { justify-content: flex-start; }
+.kiosco-guia-hoja .guia { background: #fff; color: #1d2a26; border-radius: 12px; padding: 1.25rem 1.5rem; width: min(760px, 100%); font-size: 1.1rem; }
+.kiosco-guia-hoja .guia .sobretitulo { color: #5d6964; }
+.kiosco-guia-hoja .guia .boton-secundario { color: #1d2a26; border-color: #9aa5a0; }
+.kiosco-frase { max-width: 520px; text-align: center; margin: 0; }
+
+/* Panel Cumplimiento STPS */
+.pendientes-stps { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
+.pendientes-stps li { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--borde); padding-bottom: 0.6rem; }
+.pendientes-stps li > div { display: grid; gap: 0.2rem; }
+.pendientes-stps button, .tabla-cumplimiento button, .cumplimiento .enlace { min-height: 44px; }
+.tabla-cumplimiento td.falta { color: var(--alerta, #d98b2b); }
+.contrato-form { margin-top: 0.5rem; min-width: 220px; }
+.asistentes { display: flex; flex-wrap: wrap; gap: 0.5rem; border: 1px solid var(--borde); border-radius: var(--radio); padding: 0.75rem; }
+.asistentes legend { display: flex; gap: 0.75rem; align-items: center; }
+.asistentes label { display: flex; align-items: center; gap: 0.4rem; min-height: 44px; padding: 0 0.75rem; border: 1px solid var(--borde); border-radius: 999px; }
+.asistentes label.activo { border-color: var(--marca, #3dbb8c); }
+.asistentes input { width: auto; min-height: 0; }

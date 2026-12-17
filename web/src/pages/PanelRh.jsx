@@ -11,13 +11,14 @@ import Hoy from './Hoy.jsx';
 import Prenomina from './Prenomina.jsx';
 import Incidencia from '../components/Incidencia.jsx';
 import RegistroAlterno from '../components/RegistroAlterno.jsx';
+import Cumplimiento from './Cumplimiento.jsx';
 import Exportar from '../components/Exportar.jsx';
 import Datos, { AvisoDePago } from './Datos.jsx';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { AUSENCIAS, CATEGORIAS_CORRECCION, detalleAusencia, ErrorApi, LUGARES, fechaCorta, fechaHora, h, hora, minutosTexto, MODALIDADES, MOTIVO_PERMISO, rh, sumarDias, TIPOS } from '../api.js';
 import DatosObligatorios from '../components/DatosObligatorios.jsx';
 
-const SECCIONES = { resumen: 'Resumen', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
+const SECCIONES = { resumen: 'Resumen', cumplimiento: 'Cumplimiento STPS', hoy: 'Hoy', empleados: 'Empleados', campo: 'Campo', correcciones: 'Correcciones', firmas: 'Firmas semanales', integridad: 'Expediente y nómina', empresa: 'Empresa', equipo: 'Usuarios y kioscos', datos: 'Respaldo y datos' };
 const SECCIONES_LIMITADAS = { datos: 'Respaldo y datos', expediente: 'Expediente' };
 // Solo estas pestañas muestran una semana; en las demás el selector no aparece.
 const CON_SEMANA = new Set(['resumen', 'firmas', 'integridad']);
@@ -158,6 +159,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
           <DatosObligatorios version={version} onCambio={recargar} onIrAEmpresa={() => setSeccion('empresa')} />
         )}
         {seccion === 'resumen' && datos && <div className={cargando ? 'contenido-cargando' : ''}><Resumen datos={datos} semana={semana} esActual={semana === semanaHoy} onCambio={recargar} onAviso={setAviso} /></div>}
+        {seccion === 'cumplimiento' && <Cumplimiento onIr={setSeccion} onAviso={setAviso} />}
         {seccion === 'hoy' && <Hoy onAviso={setAviso} />}
         {seccion === 'empleados' && <Empleados version={version} empresa={datos?.empresa} onCambio={recargar} onAviso={setAviso} />}
         {seccion === 'correcciones' && <><Correcciones version={version} onCambio={recargar} onAviso={setAviso} /><RegistroAlterno usuario={usuario} onCambio={recargar} onAviso={setAviso} /></>}

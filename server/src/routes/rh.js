@@ -20,6 +20,10 @@ import { VERSION_DOCUMENTOS, VERSIONES_CAMPO_VIGENTES } from '../documentos/conv
 import { generarExpediente } from '../expediente.js';
 import { csvCambios, csvIncidencias, csvJornadas, datosExportacion, documentoAutoridad, leerFiltros, pdfRegistro } from '../exportacion.js';
 import { limitador } from '../lib/limitador.js';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { dirAlmacen } from '../lib/rutas.js';
+import { capacitacionesPresenciales, panelCumplimiento, registrarCapacitacionPresencial, registrarContrato } from '../capacitacion.js';
 import { alertasSinConexion, capturarRegistroAlterno, DIAS_MAX_ALTERNO, formatoPapel, registrosAlternos } from '../registroAlterno.js';
 import { alertasEnlaces, crearEnlace, restablecerNip } from '../lib/enlaces.js';
 import { convenioDe, resumenDe } from '../lib/firmar.js';
@@ -848,6 +852,31 @@ export function rutasRh(db) {
     cambios: { tipo: 'text/csv; charset=utf-8', ext: 'csv', nombre: 'historial_cambios', armar: csvCambios },
     pdf: { tipo: 'application/pdf', ext: 'pdf', armar: pdfRegistro },
   };
+  // ---------- Cumplimiento STPS: panel, capacitación y contratos ----------
+  r.get('/cumplimiento', async (req, res) => {
+    res.json({ ...(await panelCumplimiento(db, req.empresa)), capacitaciones: await capacitacionesPresenciales(db, req.empresa.id) });
+  });
+  r.post('/capacitaciones', async (req, res) => {
+    const x = await registrarCapacitacionPresencial(db, req.empresa, req.body ?? {}, req.usuario);
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    res.status(201).json(x);
+  });
+  r.post('/empleados/:id/contrato', async (req, res) => {
+    const x = await registrarContrato(db, req.empresa, Number(req.params.id) || 0, req.body ?? {}, req.usuario);
+    if (x.error) return res.status(x.status).json({ error: x.error });
+    res.status(201).json(x);
+  });
+  // Archivo de evidencia de un evento de la empresa (hoja en papel, contrato, lista de asistencia), verificado con su huella.
+  r.get('/evidencia/:eventoId', async (req, res) => {
+    const { rows: [e] } = await db.query(`SELECT datos FROM bitacora WHERE id = $1 AND empresa_id = $2`, [Number(req.params.eventoId) || 0, req.empresa.id]);
+    const ev = e?.datos.evidencia;
+    if (!ev?.foto_archivo) return res.status(404).json({ error: 'Sin archivo' });
+    let bytes;
+    try { bytes = await readFile(path.join(dirAlmacen(), 'fotos', path.basename(ev.foto_archivo))); } catch { return res.status(404).json({ error: 'No se encontró el archivo' }); }
+    if (sha256(bytes) !== ev.foto_sha256) return res.status(409).json({ error: 'El archivo no coincide con su huella: fue alterado' });
+    res.type(path.extname(ev.foto_archivo)).set('Cache-Control', 'private, no-store').send(bytes);
+  });
+
   // ---------- Registro alterno (lineamientos de la STPS) ----------
   r.post('/registro-alterno', async (req, res) => {
     const r2 = await capturarRegistroAlterno(db, req.empresa, req.body ?? {}, req.usuario);

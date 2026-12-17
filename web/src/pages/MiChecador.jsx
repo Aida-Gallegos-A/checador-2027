@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Marca from '../components/Marca.jsx';
 import { AvisoEmpresa } from './Privacidad.jsx';
 import MisRegistrosLista from '../components/MisRegistrosLista.jsx';
+import GuiaPantallas from '../components/GuiaPantallas.jsx';
 import {
   confirmarOtraJornada, confirmarPausa, ErrorApi, fechaCorta, h, hora, horaInput, LUGARES, minutosTexto, MOTIVO_PERMISO, MOTIVOS_REVISION, sumarDias, TIPOS, tokens, yo,
 } from '../api.js';
@@ -42,6 +43,81 @@ function MisRegistros({ version }) {
         <button className="enlace" onClick={() => setAbierto(false)}>Cerrar</button>
       </div>
       <MisRegistrosLista d={d} onEnviar={async (datos) => { await yo.correccion(datos); await cargar(); }} />
+    </section>
+  );
+}
+
+/** Guía del registro de jornada; al terminar, el trabajador confirma con su NIP de firma (constancia de capacitación). */
+function MiGuia() {
+  const [abierto, setAbierto] = useState(false);
+  const [g, setG] = useState(null);
+  const [fase, setFase] = useState('guia'); // guia | confirmar | lista
+  const [nip, setNip] = useState('');
+  const [nip2, setNip2] = useState('');
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    if (abierto) yo.guia().then(setG).catch((e) => setError(e.message));
+  }, [abierto]);
+
+  const cerrar = () => { setAbierto(false); setG(null); setFase('guia'); setNip(''); setNip2(''); setError(null); };
+  if (!abierto) {
+    return <button className="boton-secundario mi-registros-abrir" onClick={() => setAbierto(true)}>Guía del registro de jornada</button>;
+  }
+  if (!g) return <section className="tarjeta"><p className="tenue">{error ?? 'Cargando…'}</p></section>;
+  const alDia = g.constancia?.version === g.version || g.constancia?.modalidad === 'presencial';
+
+  async function confirmar(e) {
+    e.preventDefault();
+    setError(null);
+    if (!/^\d{6}$/.test(nip)) { setError('Tu NIP de firma son 6 números'); return; }
+    if (!g.tiene_nip && nip !== nip2) { setError('Los dos NIP no coinciden'); return; }
+    setOcupado(true);
+    try {
+      if (!g.tiene_nip) await yo.nip(null, nip);
+      await yo.capacitacion(nip, g);
+      setFase('lista');
+    } catch (err) { setError(err.message); }
+    setOcupado(false);
+  }
+
+  return (
+    <section className="tarjeta mi-guia">
+      {fase === 'guia' && (
+        <>
+          {g.constancia && <p className="tenue">Ya tienes tu constancia de capacitación ({g.constancia.modalidad === 'presencial' ? 'presencial' : `en ${g.constancia.canal === 'tablet' ? 'la tablet' : 'Mi checador'}`}, {fechaCorta(g.constancia.fecha)}).</p>}
+          <GuiaPantallas guia={g} alSalir={cerrar} alTerminar={() => (alDia ? cerrar() : setFase('confirmar'))}
+            textoTerminar={alDia ? 'Cerrar' : 'Terminé: confirmar con mi NIP'} />
+        </>
+      )}
+      {fase === 'confirmar' && (
+        <form className="formulario" onSubmit={confirmar}>
+          <h2>Constancia de capacitación</h2>
+          <p>Con tu NIP de firma confirmas: <strong>«{g.frase}»</strong>.</p>
+          {!g.tiene_nip && <p className="tenue">Aún no tienes NIP de firma: elige 6 números y escríbelos dos veces. Es el mismo que usarás para firmar tu semana.</p>}
+          <label>{g.tiene_nip ? 'Tu NIP de firma' : 'Nuevo NIP (6 números)'}
+            <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={nip} onChange={(e) => setNip(e.target.value.replace(/\D/g, ''))} />
+          </label>
+          {!g.tiene_nip && (
+            <label>Repite tu NIP
+              <input type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={nip2} onChange={(e) => setNip2(e.target.value.replace(/\D/g, ''))} />
+            </label>
+          )}
+          {error && <p className="error">{error}</p>}
+          <div className="acciones">
+            <button className="boton boton-grande" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Confirmo'}</button>
+            <button type="button" className="boton-secundario boton-grande" onClick={cerrar}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {fase === 'lista' && (
+        <>
+          <h2>✓ Quedó tu constancia</h2>
+          <p>Recibiste la capacitación del registro de jornada. Puedes volver a ver la guía cuando quieras.</p>
+          <button className="boton-secundario boton-grande" onClick={cerrar}>Cerrar</button>
+        </>
+      )}
     </section>
   );
 }
@@ -321,6 +397,7 @@ function Checador({ onDesvincular }) {
       </section>
 
       <MisRegistros version={d.ultima?.hora} />
+      <MiGuia />
 
       {!sinSenal && <Notificaciones />}
       <Instalar />

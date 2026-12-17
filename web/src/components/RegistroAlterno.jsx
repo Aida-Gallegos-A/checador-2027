@@ -11,7 +11,7 @@ const HORAS = ['entrada', 'salida_comida', 'regreso_comida', 'salida'];
 const MAX_LADO = 2000;
 
 /** Data URL de la hoja: las fotos se reducen (las del teléfono pesan mucho); el PDF va tal cual. */
-async function leerHoja(archivo) {
+export async function leerHoja(archivo) {
   if (archivo.type === 'application/pdf') {
     if (archivo.size > 2.5 * 1024 * 1024) throw new Error('El PDF pesa más de 2.5 MB. Escanéalo con menos resolución.');
     return new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(r.error); r.readAsDataURL(archivo); });

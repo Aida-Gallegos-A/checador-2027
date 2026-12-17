@@ -81,6 +81,8 @@ export const kiosco = {
   checar: (datos) => pedir('POST', '/kiosco/checar', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() }, signal: AbortSignal.timeout(20000) }),
   llave: () => pedir('GET', '/kiosco/llave', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   checarSinConexion: (datos) => pedirK('/kiosco/checar-sin-conexion', datos),
+  guia: () => pedir('GET', '/kiosco/guia', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
+  capacitacion: (pin, guia) => pedirK('/kiosco/capacitacion', { pin, version: guia.version, hash: guia.hash }),
   aviso: () => pedir('GET', '/kiosco/aviso', { headers: { 'x-kiosco-token': tokens.kiosco() } }),
   correccion: (datos) => pedir('POST', '/kiosco/correccion', { body: datos, headers: { 'x-kiosco-token': tokens.kiosco() } }),
   // Firmar en la tablet lo pendiente (semana o convenio). Cada llamada lleva el PIN.
@@ -182,6 +184,17 @@ export const rh = {
     const nombre = await bajarArchivo(r, 'documento-autoridad.zip');
     return { nombre, huella: r.headers.get('x-manifiesto-sha256'), evento: r.headers.get('x-evento-bitacora') };
   },
+  /** Cumplimiento STPS: panel, capacitación presencial, contratos y archivos de evidencia. */
+  cumplimiento: () => pedir('GET', '/rh/cumplimiento', { headers: rhHeaders() }),
+  capacitacionPresencial: (datos) => pedir('POST', '/rh/capacitaciones', { body: datos, headers: rhHeaders() }),
+  contrato: (empleadoId, datos) => pedir('POST', `/rh/empleados/${empleadoId}/contrato`, { body: datos, headers: rhHeaders() }),
+  async verEvidencia(eventoId) {
+    const r = await fetch(`/api/rh/evidencia/${eventoId}`, { headers: rhHeaders() });
+    if (!r.ok) throw new ErrorApi(r.status, (await r.json().catch(() => null))?.error ?? `Error ${r.status}`);
+    const url = URL.createObjectURL(await r.blob());
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
   /** Registro alterno: captura de la bitácora en papel y la hoja para imprimir. */
   registroAlterno: (datos) => pedir('POST', '/rh/registro-alterno', { body: datos, headers: rhHeaders() }),
   registrosAlternos: () => pedir('GET', '/rh/registro-alterno', { headers: rhHeaders() }),
@@ -218,6 +231,8 @@ export const yo = {
   },
   aviso: () => pedir('GET', '/yo/aviso', { headers: yoHeaders() }),
   registros: () => pedir('GET', '/yo/registros', { headers: yoHeaders() }),
+  guia: () => pedir('GET', '/yo/guia', { headers: yoHeaders() }),
+  capacitacion: (nip, guia) => pedir('POST', '/yo/capacitacion', { body: { nip, version: guia.version, hash: guia.hash }, headers: yoHeaders() }),
   correccion: (body) => pedir('POST', '/yo/correccion', { body, headers: yoHeaders() }),
   opciones: () => pedir('GET', '/yo/opciones'),
   vincular: (token) => pedir('POST', '/yo/vincular', { body: { token } }),
