@@ -12,6 +12,7 @@ import { auth, enlaceKiosco, ErrorApi, fechaHora, plataforma } from '../api.js';
 import { Acceso, CambiarContrasena, CambiarCorreo, useSesion } from './Acceso.jsx';
 import { UnaSolaVez } from './Equipo.jsx';
 import DatosFiscales, { FISCALES_VACIOS } from '../components/DatosFiscales.jsx';
+import TamanoStps from '../components/TamanoStps.jsx';
 
 // Precio mensual de lista (sin IVA) para estimar el ingreso. Corporativo se cotiza aparte.
 const PRECIO = { esencial: () => 690, negocio: () => 1490, empresa: (e) => 1490 + 39 * Math.max(0, e.empleados_activos - 30), corporativo: () => 0 };
@@ -86,6 +87,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
   const [editar, setEditar] = useState(null);
   const [acceso, setAcceso] = useState(null);
   const [fiscales, setFiscales] = useState(null);
+  const [tamano, setTamano] = useState(null);
   const [cuenta, setCuenta] = useState(null);
   const [credencial, setCredencial] = useState(null);
   const [version, setVersion] = useState(0);
@@ -185,6 +187,7 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
                       <td className="celda-acciones">
                         <button className="enlace" onClick={() => setEditar(e)}>Plan y estado</button>
                         <button className="enlace" onClick={() => setFiscales(e)}>Facturación</button>
+                        <button className="enlace" onClick={() => setTamano(e)}>Tamaño STPS</button>
                         <button className="enlace" onClick={() => setCuenta(e)}>Pago y cierre</button>
                         <button className="enlace" onClick={() => setAcceso(e)}>Acceso</button>
                       </td>
@@ -207,6 +210,9 @@ function Panel({ usuario, onSalir, onTerminada, onCorreo }) {
       {editar && planes && (
         <EditarCuenta empresa={editar} planes={planes} onCerrar={() => setEditar(null)}
           onGuardada={(msg) => { setEditar(null); setAviso(msg); recargar(); }} />
+      )}
+      {tamano && (
+        <EditarTamano empresa={tamano} onCerrar={() => setTamano(null)} />
       )}
       {fiscales && (
         <EditarFiscales empresa={fiscales} onCerrar={() => setFiscales(null)}
@@ -318,6 +324,66 @@ function EditarCuenta({ empresa, planes, onCerrar, onGuardada }) {
             <button type="button" className="boton-secundario" onClick={onCerrar}>Cancelar</button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+const CATEGORIAS_STPS = { micro: 'Micro (1 a 10)', pequena: 'Pequeña (11 a 50)', mediana: 'Mediana (51 a 250)', grande: 'Grande (251 o más)' };
+
+/** Cómo se cuenta el tamaño de la empresa ante la STPS. Cada cambio pide una nota y queda en la bitácora de la empresa. */
+function EditarTamano({ empresa, onCerrar }) {
+  const [t, setT] = useState(null);
+  const [f, setF] = useState(null);
+  const [error, setError] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [listo, setListo] = useState(false);
+  const leer = (x) => { setT(x); setF({ criterio_tamano: x.criterio, plantilla_declarada: x.plantilla_declarada ?? '', categoria_manual: x.empresa.manual ? x.empresa.categoria : '', nota: '' }); };
+  useEffect(() => { plataforma.tamano(empresa.id).then(leer).catch((e) => setError(e.message)); }, [empresa.id]);
+
+  async function guardar(e) {
+    e.preventDefault();
+    setOcupado(true); setError(null); setListo(false);
+    try { leer(await plataforma.guardarTamano(empresa.id, f)); setListo(true); } catch (err) { setError(err.message); }
+    setOcupado(false);
+  }
+  const set = (k) => (e) => { setListo(false); setF({ ...f, [k]: e.target.value }); };
+
+  return (
+    <div className="modal-fondo" onClick={onCerrar}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Tamaño STPS de ${empresa.nombre}`}>
+        <header className="modal-cabeza"><h2>Tamaño STPS · {empresa.nombre}</h2><button className="cerrar" onClick={onCerrar} aria-label="Cerrar">×</button></header>
+        {!t ? <p>{error ?? 'Cargando…'}</p> : (
+          <>
+            <TamanoStps t={t} />
+            <form className="formulario" onSubmit={guardar}>
+              <div className="dos-columnas">
+                <label>Contar
+                  <select value={f.criterio_tamano} onChange={set('criterio_tamano')}>
+                    <option value="empresa">Por empresa</option>
+                    <option value="centro">Por centro de trabajo</option>
+                  </select>
+                </label>
+                <label>Plantilla total declarada
+                  <input type="number" min={0} value={f.plantilla_declarada} onChange={set('plantilla_declarada')} placeholder="Vacío = solo los registrados" />
+                </label>
+                <label>Categoría
+                  <select value={f.categoria_manual} onChange={set('categoria_manual')}>
+                    <option value="">Según el conteo</option>
+                    {Object.entries(CATEGORIAS_STPS).map(([k, v]) => <option key={k} value={k}>Fijar: {v}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label>Nota (por qué se cambia; queda en la bitácora)<input required value={f.nota} onChange={set('nota')} placeholder="Revisado con su contador: tiene 280 trabajadores en el IMSS" /></label>
+              {error && <p className="error">{error}</p>}
+              <div className="acciones">
+                <button className="boton" disabled={ocupado}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
+                <button type="button" className="boton-secundario" onClick={onCerrar}>Cerrar</button>
+                {listo && <span className="texto-ok" role="status">✓ Guardado</span>}
+              </div>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );

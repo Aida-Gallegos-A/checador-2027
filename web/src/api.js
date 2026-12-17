@@ -50,6 +50,8 @@ export const plataforma = {
   crear: (body) => pedir('POST', '/plataforma/empresas', { body, headers: rhHeaders() }),
   editar: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}`, { body, headers: rhHeaders() }),
   fiscales: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}/fiscales`, { body, headers: rhHeaders() }),
+  tamano: (id) => pedir('GET', `/plataforma/empresas/${id}/tamano`, { headers: rhHeaders() }),
+  guardarTamano: (id, body) => pedir('PATCH', `/plataforma/empresas/${id}/tamano`, { body, headers: rhHeaders() }),
   pago: (id, body) => pedir('POST', `/plataforma/empresas/${id}/pagos`, { body, headers: rhHeaders() }),
   cierre: (id, body) => pedir('POST', `/plataforma/empresas/${id}/cierre`, { body, headers: rhHeaders() }),
   retencion: (id, motivo) => pedir('POST', `/plataforma/empresas/${id}/retencion`, { body: { motivo }, headers: rhHeaders() }),
@@ -115,6 +117,7 @@ export const rh = {
   altaCentro: (nombre, registro_patronal) => pedir('POST', '/rh/centros', { body: { nombre, registro_patronal }, headers: rhHeaders() }),
   editarCentro: (id, body) => pedir('PATCH', `/rh/centros/${id}`, { body, headers: rhHeaders() }),
   datosObligatorios: () => pedir('GET', '/rh/datos-obligatorios', { headers: rhHeaders() }),
+  tamano: () => pedir('GET', '/rh/tamano', { headers: rhHeaders() }),
   tokenCentro: (id, desactivar = false) => pedir('POST', `/rh/centros/${id}/token`, { body: { desactivar }, headers: rhHeaders() }),
   resumen: (semana) => pedir('GET', `/rh/resumen${semana ? `?semana=${semana}` : ''}`, { headers: rhHeaders() }),
   empleados: () => pedir('GET', '/rh/empleados', { headers: rhHeaders() }),
@@ -258,3 +261,11 @@ export const TIPOS_INCIDENCIA = {
 export const AUSENCIAS = { ...TIPOS_INCIDENCIA, festivo: 'Festivo', falta_por_validar: 'Falta por validar' };
 export const MODALIDADES = { presencial: 'Presencial', campo: 'Campo', home_office: 'Home office', hibrido: 'Híbrido' };
 export const LUGARES = { oficina: 'Oficina', casa: 'Casa', otro: 'Otro lugar', campo: 'Campo', sin_dato: 'Sin dato' };
+
+/** Motivos por los que un trabajador está exento del registro electrónico (lineamientos de la STPS). */
+export const MOTIVOS_EXENCION = {
+  confianza: 'Personal de confianza o mando con autonomía para organizar su tiempo',
+  ventas_fuera: 'Ventas, comercio, seguros o promoción fuera del centro de trabajo',
+  autotransporte: 'Autotransporte, ferrocarriles, buques o tripulaciones aeronáuticas',
+  otro: 'Otro trabajo especial',
+};

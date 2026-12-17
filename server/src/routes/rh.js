@@ -9,6 +9,8 @@ import { avisar } from '../lib/avisos.js';
 import { enviarResumenes } from '../firmasSemanales.js';
 import { leerFiscales } from '../lib/fiscal.js';
 import { ERROR_REGISTRO_PATRONAL, errorCurp, normalizarCurp, normalizarRegistroPatronal } from '../lib/identidad.js';
+import { MOTIVOS_EXENCION } from '../lib/tamano.js';
+import { tamanoEmpresa } from '../cumplimiento.js';
 import { urlApp } from '../lib/url.js';
 import { generarCodigo, generarSal, hashCodigo, hashToken, indicePin, nuevoTokenKiosco } from '../lib/seguridad.js';
 import { contrasenaTemporal, correoValido, crearUsuario, hashContrasena, normalizarCorreo, requiereSesion } from '../lib/sesiones.js';
@@ -226,7 +228,7 @@ export function rutasRh(db) {
   });
 
   // ---------- Empleados ----------
-  const COLUMNAS_EMP = 'id, numero, nombre, curp, puesto, centro_id, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
+  const COLUMNAS_EMP = 'id, numero, nombre, curp, puesto, centro_id, exento, motivo_exencion, detalle_exencion, registro_voluntario, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, pin_indice IS NOT NULL AS tiene_pin, nip_hash IS NOT NULL AS tiene_nip, creado_en';
   const esDuplicado = (e) => e.code === '23505' || /unique|duplicate/i.test(String(e.message));
   const curpRepetida = (e) => esDuplicado(e) && /empleados_curp/.test(`${e.constraint ?? ''} ${e.message}`);
   /** El centro de trabajo debe ser de la misma empresa. */
@@ -258,16 +260,19 @@ export function rutasRh(db) {
     try {
       const emp = await db.transaction(async (tx) => {
         const { rows: [e] } = await tx.query(
-          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso, fecha_ingreso, curp, centro_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING ${COLUMNAS_EMP}`,
+          `INSERT INTO empleados (empresa_id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, pin_indice, hora_entrada, dias_descanso, fecha_ingreso, curp, centro_id,
+                                  exento, motivo_exencion, detalle_exencion, registro_voluntario)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING ${COLUMNAS_EMP}`,
           [req.empresa.id, String(b.numero).trim(), b.nombre.trim(), limpio(b.puesto), normalizarTelefono(b.telefono),
             b.modalidad, b.tipo_jornada ?? 'diurna', indicePin(req.empresa.id, pin), normalizarHora(b.hora_entrada) ?? null,
             b.dias_descanso !== undefined ? normalizarDescanso(b.dias_descanso) ?? null : null, limpio(b.fecha_ingreso),
-            normalizarCurp(b.curp), centroDe(b)],
+            normalizarCurp(b.curp), centroDe(b),
+            ...Object.values(exencionDe(b, { exento: false, motivo_exencion: null, detalle_exencion: null, registro_voluntario: true }))],
         );
         await agregarEvento(tx, {
           empresa_id: req.empresa.id, empleado_id: e.id, clase: 'nota',
-          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, curp: e.curp, puesto: e.puesto, centro_id: e.centro_id, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, fecha_ingreso: e.fecha_ingreso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
+          datos: { asunto: 'alta_empleado', numero: e.numero, nombre: e.nombre, curp: e.curp, puesto: e.puesto, centro_id: e.centro_id,
+            exento: e.exento, motivo_exencion: e.motivo_exencion, detalle_exencion: e.detalle_exencion, registro_voluntario: e.registro_voluntario, modalidad: e.modalidad, tipo_jornada: e.tipo_jornada, hora_entrada: e.hora_entrada, dias_descanso: e.dias_descanso, fecha_ingreso: e.fecha_ingreso, registrado_por: limpio(b.registrado_por) ?? 'RH' },
         });
         return e;
       });
@@ -298,6 +303,8 @@ export function rutasRh(db) {
       // Una vez capturados, la CURP y el puesto se corrigen pero no se dejan vacíos (los pide la STPS).
       if (antes.curp && b.curp !== undefined && !normalizarCurp(b.curp)) return { status: 400, error: 'La CURP no puede quedar vacía: corrígela si está mal' };
       if (antes.puesto && b.puesto !== undefined && !limpio(b.puesto)) return { status: 400, error: 'El puesto no puede quedar vacío' };
+      const exencion = errorExencion(exencionDe(b, antes));
+      if (exencion) return { status: 400, error: exencion };
       if (b.activo === true && !antes.activo) {
         const lleno = sinCupo(req, await cupoEmpleados(tx, req.empresa));
         if (lleno) return { error: lleno };
@@ -307,6 +314,7 @@ export function rutasRh(db) {
         puesto: b.puesto !== undefined ? limpio(b.puesto) : antes.puesto,
         curp: b.curp !== undefined ? normalizarCurp(b.curp) : antes.curp,
         centro_id: b.centro_id !== undefined ? centroDe(b) : antes.centro_id,
+        ...exencionDe(b, antes),
         telefono: b.telefono !== undefined ? normalizarTelefono(b.telefono) : antes.telefono,
         modalidad: b.modalidad ?? antes.modalidad,
         tipo_jornada: b.tipo_jornada ?? antes.tipo_jornada,
@@ -322,10 +330,12 @@ export function rutasRh(db) {
       if (Object.keys(cambios).length === 0) return antes;
       const { rows: [despues] } = await tx.query(
         `UPDATE empleados SET nombre = $3, puesto = $4, telefono = $5, modalidad = $6, tipo_jornada = $7, activo = $8, hora_entrada = $9, sin_evidencia = $10,
-                dias_descanso = $11, fecha_ingreso = $12, curp = $13, centro_id = $14
+                dias_descanso = $11, fecha_ingreso = $12, curp = $13, centro_id = $14,
+                exento = $15, motivo_exencion = $16, detalle_exencion = $17, registro_voluntario = $18
           WHERE id = $1 AND empresa_id = $2 RETURNING ${COLUMNAS_EMP}`,
         [antes.id, req.empresa.id, nuevo.nombre, nuevo.puesto, nuevo.telefono, nuevo.modalidad, nuevo.tipo_jornada, nuevo.activo, nuevo.hora_entrada, nuevo.sin_evidencia,
-          nuevo.dias_descanso, nuevo.fecha_ingreso, nuevo.curp, nuevo.centro_id],
+          nuevo.dias_descanso, nuevo.fecha_ingreso, nuevo.curp, nuevo.centro_id,
+          nuevo.exento, nuevo.motivo_exencion, nuevo.detalle_exencion, nuevo.registro_voluntario],
       );
       const asunto = cambios.activo ? (nuevo.activo ? 'reactivacion_empleado' : 'baja_empleado') : 'cambio_empleado';
       await agregarEvento(tx, {
@@ -608,6 +618,9 @@ export function rutasRh(db) {
     if (!r2) return res.status(404).json({ error: 'Centro de trabajo no encontrado' });
     res.json(r2);
   });
+
+  // Tamaño de la empresa ante la STPS: categoría, fecha desde la que el registro electrónico es obligatorio y exentos.
+  r.get('/tamano', async (req, res) => res.json(await tamanoEmpresa(db, req.empresa)));
 
   // Datos que piden los lineamientos de la STPS y aún faltan: RFC o registro patronal de la empresa; CURP y puesto de cada
   // trabajador activo. Es solo un aviso: nadie deja de registrar su jornada mientras se completan.
@@ -1050,12 +1063,14 @@ export function rutasRh(db) {
     const firmas = firmasConCambios(await estadoFirmas(db, req.empresa.id, lunes), semanas, req.empresa.zona_horaria);
     const celda = (v) => `"${String(v ?? '').replaceAll('"', '""')}"`;
     const lineas = [
-      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'festivos_trabajados', 'faltas', 'faltas_por_validar', 'faltas_justificadas', 'permisos_sin_goce', 'vacaciones', 'incapacidad', 'firma'],
+      ['numero', 'nombre', 'modalidad', 'semana', 'dias', 'horas_ordinarias', 'extra_dobles', 'extra_triples', 'jornadas_incompletas', 'retardos', 'minutos_retardo', 'descansos_trabajados', 'festivos_trabajados', 'faltas', 'faltas_por_validar', 'faltas_justificadas', 'permisos_sin_goce', 'vacaciones', 'incapacidad', 'firma', 'registro'],
       ...semanas.map((s) => [
         s.empleado.numero, s.empleado.nombre, s.empleado.modalidad, lunes, s.semana.dias, s.semana.ordinarias,
         s.semana.extraDobles, s.semana.extraTriples, s.semana.incompletas, s.semana.retardos, s.semana.minutosRetardo, s.semana.diasDescansoTrabajados, s.semana.festivosTrabajados,
         s.semana.faltas, s.semana.faltasPorValidar, s.semana.faltasJustificadas, s.semana.permisosSinGoce, s.semana.vacaciones, s.semana.incapacidad,
         firmas.get(s.empleado.id)?.estado ?? 'sin_enviar',
+        // Exentos que registran: su registro es voluntario (lineamientos de la STPS).
+        s.empleado.exento ? 'voluntario' : 'obligatorio',
       ]),
     ];
     res.type('text/csv; charset=utf-8')
@@ -1092,6 +1107,29 @@ const limpio = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 /** Centro de trabajo del cuerpo: número, o null si viene vacío (sin centro asignado). */
 const centroDe = (b) => (b.centro_id === undefined || b.centro_id === null || b.centro_id === '' ? null : Number(b.centro_id));
 
+/**
+ * Clasificación ante el registro electrónico (lo que viene en el cuerpo, o lo de `antes`).
+ * Si queda como obligado, se limpian el motivo y el detalle; el registro voluntario solo aplica a exentos.
+ */
+function exencionDe(b, antes) {
+  const exento = typeof b.exento === 'boolean' ? b.exento : antes.exento;
+  if (!exento) return { exento: false, motivo_exencion: null, detalle_exencion: null, registro_voluntario: true };
+  const motivo = b.motivo_exencion !== undefined ? (b.motivo_exencion || null) : antes.motivo_exencion;
+  const detalle = b.detalle_exencion !== undefined ? limpio(b.detalle_exencion)?.slice(0, 300) ?? null : antes.detalle_exencion;
+  return {
+    exento: true,
+    motivo_exencion: motivo,
+    detalle_exencion: motivo === 'otro' ? detalle : null,
+    registro_voluntario: typeof b.registro_voluntario === 'boolean' ? b.registro_voluntario : antes.registro_voluntario,
+  };
+}
+function errorExencion(x) {
+  if (!x.exento) return null;
+  if (!x.motivo_exencion || !MOTIVOS_EXENCION[x.motivo_exencion]) return 'Indica el motivo de la exención';
+  if (x.motivo_exencion === 'otro' && !x.detalle_exencion) return 'Describe el trabajo especial por el que está exento';
+  return null;
+}
+
 function validarEmpleado(b, { alta }) {
   if (alta) {
     if (!limpio(String(b.numero ?? ''))) return 'El número de empleado es obligatorio';
@@ -1108,6 +1146,13 @@ function validarEmpleado(b, { alta }) {
   }
   const centro = centroDe(b);
   if (centro !== null && !(Number.isInteger(centro) && centro > 0)) return 'Centro de trabajo inválido';
+  if (b.exento !== undefined && typeof b.exento !== 'boolean') return 'Indica si está obligado al registro o exento';
+  if (b.registro_voluntario !== undefined && typeof b.registro_voluntario !== 'boolean') return 'Registro voluntario inválido';
+  if (b.motivo_exencion !== undefined && b.motivo_exencion !== null && b.motivo_exencion !== '' && !MOTIVOS_EXENCION[b.motivo_exencion]) return 'Motivo de exención inválido';
+  if (alta) {
+    const e = errorExencion(exencionDe(b, { exento: false, motivo_exencion: null, detalle_exencion: null, registro_voluntario: true }));
+    if (e) return e;
+  }
   if (b.modalidad !== undefined && !MODALIDADES.includes(b.modalidad)) return 'Modalidad inválida';
   if (b.tipo_jornada !== undefined && !JORNADAS.includes(b.tipo_jornada)) return 'Tipo de jornada inválido';
   if (b.pin && !/^\d{4}$/.test(String(b.pin))) return 'El PIN debe tener 4 dígitos';

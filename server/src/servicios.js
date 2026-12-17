@@ -289,7 +289,8 @@ export async function remotoUltimasSemanas(db, empresa, empleados, lunes, semana
 
 export async function empleadosActivos(db, empresaId) {
   const { rows } = await db.query(
-    `SELECT id, numero, nombre, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, creado_en
+    `SELECT id, numero, nombre, curp, puesto, telefono, modalidad, tipo_jornada, hora_entrada, dias_descanso, fecha_ingreso, sin_evidencia, activo, creado_en,
+            exento, motivo_exencion, registro_voluntario
        FROM empleados WHERE empresa_id = $1 AND activo ORDER BY nombre`,
     [empresaId],
   );

@@ -146,7 +146,7 @@ const aviso = (value) => ({ value, fontWeight: 'bold', textColor: '#9A3412' });
 
 /** Columnas de la hoja Prenómina: [encabezado, campo, ancho, es número]. */
 const COLUMNAS_PRENOMINA = [
-  ['Número', 'numero', 10, false], ['Nombre', 'nombre', 30, false], ['Puesto', 'puesto', 18, false], ['Fecha de ingreso', 'fecha_ingreso', 14, false],
+  ['Número', 'numero', 10, false], ['Nombre', 'nombre', 30, false], ['Puesto', 'puesto', 18, false], ['Registro de jornada', 'registro', 16, false], ['Fecha de ingreso', 'fecha_ingreso', 14, false],
   ['Días del periodo', 'dias_periodo', 10, true], ['Días a pagar', 'dias_a_pagar', 10, true], ['Días trabajados', 'dias_trabajados', 10, true],
   ['Horas trabajadas', 'horas_trabajadas', 10, true],
   ['Faltas injustificadas', 'faltas_injustificadas', 11, true], ['Permisos sin goce', 'permisos_sin_goce', 10, true], ['Días de incapacidad', 'incapacidad', 11, true],

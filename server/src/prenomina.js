@@ -121,6 +121,7 @@ export async function prenomina(db, empresa, desde, hasta) {
     const sinGoce = n('falta_injustificada') + n('permiso_sin_goce') + n('incapacidad');
     filas.push({
       numero: e.numero, nombre: e.nombre, puesto: e.puesto ?? '', fecha_ingreso: e.fecha_ingreso ?? '',
+      registro: e.exento ? 'Voluntario (exento)' : 'Obligatorio',
       dias_periodo: diasPeriodo,
       dias_trabajados: a.fechas.size,
       horas_trabajadas: r2(a.minutos / 60),

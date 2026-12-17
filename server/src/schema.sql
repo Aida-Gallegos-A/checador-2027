@@ -389,3 +389,19 @@ ALTER TABLE centros ADD COLUMN IF NOT EXISTS registro_patronal text;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS curp text;
 ALTER TABLE empleados ADD COLUMN IF NOT EXISTS centro_id int REFERENCES centros(id);
 CREATE UNIQUE INDEX IF NOT EXISTS empleados_curp ON empleados (empresa_id, curp) WHERE curp IS NOT NULL;
+
+-- ---------- Lineamientos de la STPS: tamaño de la empresa y trabajadores exentos ----------
+-- Tamaño: se cuenta por empresa o por centro de trabajo (la ley no lo aclara; lo elige la plataforma).
+-- plantilla_declarada: trabajadores totales que la empresa dice tener, aunque no todos estén en Codiwork.
+-- categoria_manual: corrección manual de la categoría (con su nota); NULL = la del conteo.
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS criterio_tamano text NOT NULL DEFAULT 'empresa';
+ALTER TABLE empresas DROP CONSTRAINT IF EXISTS empresas_criterio_tamano_check;
+ALTER TABLE empresas ADD CONSTRAINT empresas_criterio_tamano_check CHECK (criterio_tamano IN ('empresa', 'centro'));
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS plantilla_declarada int;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS categoria_manual text;
+ALTER TABLE empresas ADD COLUMN IF NOT EXISTS nota_tamano text;
+-- Trabajador obligado al registro electrónico o exento (con motivo). Un exento puede seguir registrando de forma voluntaria.
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS exento boolean NOT NULL DEFAULT false;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS motivo_exencion text;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS detalle_exencion text;
+ALTER TABLE empleados ADD COLUMN IF NOT EXISTS registro_voluntario boolean NOT NULL DEFAULT true;

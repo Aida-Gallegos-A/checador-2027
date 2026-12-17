@@ -6,6 +6,8 @@ import { agregarEvento } from '../lib/cadena.js';
 import { estadoCuenta } from '../lib/cuenta.js';
 import { leerFiscales } from '../lib/fiscal.js';
 import { ERROR_REGISTRO_PATRONAL, normalizarRegistroPatronal } from '../lib/identidad.js';
+import { CATEGORIAS } from '../lib/tamano.js';
+import { tamanoEmpresa } from '../cumplimiento.js';
 import { fechaLocal, sumarDias } from '../lib/jornada.js';
 import { limitador } from '../lib/limitador.js';
 import { crearLlaves, FRASE_MIN } from '../lib/sobre.js';
@@ -61,7 +63,7 @@ export function rutasPlataforma(db) {
 
   r.get('/empresas', async (_req, res) => {
     const { rows } = await db.query(
-      `SELECT e.id, e.nombre, e.rfc, e.registro_patronal, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,
+      `SELECT e.id, e.nombre, e.rfc, e.registro_patronal, e.criterio_tamano, e.plantilla_declarada, e.categoria_manual, e.regimen_fiscal, e.codigo_postal, e.regimen_capital, e.correo_facturacion, e.domicilio, e.plan, e.limite_empleados, e.activa, e.prueba_hasta, e.pagado_hasta, e.eliminar_desde, e.retencion_legal, e.zona_horaria, e.creado_en,
               (SELECT max(r.creado_en) FROM respaldos r WHERE r.empresa_id = e.id AND r.integro) AS ultimo_respaldo,
               (SELECT count(*)::int FROM empleados x WHERE x.empresa_id = e.id AND x.activo) AS empleados_activos,
               (SELECT count(*)::int FROM usuarios u WHERE u.empresa_id = e.id AND u.activo) AS usuarios,
@@ -206,6 +208,43 @@ export function rutasPlataforma(db) {
       return e;
     });
     res.json(despues);
+  });
+
+  // ---------- Tamaño ante la STPS ----------
+  // La ley no aclara si el tamaño se cuenta por empresa o por centro de trabajo: aquí se elige (por omisión, empresa).
+  // También se puede declarar la plantilla total y corregir la categoría a mano, siempre con una nota. Todo queda en la bitácora.
+  r.get('/empresas/:id/tamano', async (req, res) => {
+    const e = await empresaDe(req.params.id);
+    if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
+    res.json(await tamanoEmpresa(db, e));
+  });
+
+  r.patch('/empresas/:id/tamano', async (req, res) => {
+    const e = await empresaDe(req.params.id);
+    if (!e) return res.status(404).json({ error: 'Empresa no encontrada' });
+    const b = req.body ?? {};
+    const nuevo = {
+      criterio_tamano: b.criterio_tamano ?? e.criterio_tamano,
+      plantilla_declarada: b.plantilla_declarada !== undefined ? (b.plantilla_declarada === null || b.plantilla_declarada === '' ? null : Number(b.plantilla_declarada)) : e.plantilla_declarada,
+      categoria_manual: b.categoria_manual !== undefined ? (b.categoria_manual || null) : e.categoria_manual,
+    };
+    if (!['empresa', 'centro'].includes(nuevo.criterio_tamano)) return res.status(400).json({ error: 'El criterio es por empresa o por centro de trabajo' });
+    if (nuevo.plantilla_declarada !== null && !(Number.isInteger(nuevo.plantilla_declarada) && nuevo.plantilla_declarada >= 0 && nuevo.plantilla_declarada <= 1000000)) {
+      return res.status(400).json({ error: 'Plantilla declarada inválida' });
+    }
+    if (nuevo.categoria_manual !== null && !CATEGORIAS[nuevo.categoria_manual]) return res.status(400).json({ error: 'Categoría inválida' });
+    const cambios = Object.fromEntries(Object.entries(nuevo).filter(([k, v]) => v !== e[k]).map(([k, v]) => [k, { antes: e[k], despues: v }]));
+    if (!Object.keys(cambios).length) return res.json(await tamanoEmpresa(db, e));
+    const nota = limpio(b.nota)?.slice(0, 500) ?? null;
+    if (!nota) return res.status(400).json({ error: 'Escribe una nota: por qué se cambia (queda en la bitácora de la empresa)' });
+    await db.transaction(async (tx) => {
+      await tx.query(
+        `UPDATE empresas SET criterio_tamano = $2, plantilla_declarada = $3, categoria_manual = $4, nota_tamano = $5 WHERE id = $1`,
+        [e.id, nuevo.criterio_tamano, nuevo.plantilla_declarada, nuevo.categoria_manual, nota],
+      );
+      await anotar(tx, req, e.id, { asunto: 'cambio_tamano', cambios, nota });
+    });
+    res.json(await tamanoEmpresa(db, await empresaDe(e.id)));
   });
 
   // ---------- Pagos, cierre, eliminación y restauración ----------

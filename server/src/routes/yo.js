@@ -2,6 +2,7 @@
 // El dispositivo se vincula una vez con un código por WhatsApp; después se identifica con un token
 // que solo se guarda como hash. A distancia se registra IP y dispositivo, nunca la ubicación
 // del domicilio. Solo en modalidad de campo se toman selfie y GPS, únicamente al momento de registrar.
+import { marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
 import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { agregarEvento, sha256 } from '../lib/cadena.js';
@@ -160,7 +161,8 @@ export function rutasYo(db) {
     const token = req.get('x-dispositivo-token');
     if (!token) return res.status(401).json({ error: 'Activa Mi checador con tu celular' });
     const { rows: [d] } = await db.query(
-      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada, e.dias_descanso, e.fecha_ingreso, e.creado_en, e.sin_evidencia
+      `SELECT d.id AS dispositivo_id, d.descripcion, e.id, e.empresa_id, e.numero, e.nombre, e.modalidad, e.tipo_jornada, e.telefono, e.hora_entrada, e.dias_descanso, e.fecha_ingreso, e.creado_en, e.sin_evidencia,
+              e.exento, e.registro_voluntario
          FROM dispositivos d JOIN empleados e ON e.id = d.empleado_id
         WHERE d.token_hash = $1 AND d.revocado_en IS NULL AND e.activo`,
       [hashToken(token)],
@@ -287,7 +289,7 @@ export function rutasYo(db) {
     const evento = await registrarCampo(req, 'checada', p.envio, async (tx, hora) => {
       const ultima = await ultimaChecadaAntes(tx, t.empresa_id, t.id, hora);
       if (!secuenciaValida(ultima?.datos.tipo, tipo)) p.banderas.push('secuencia_irregular');
-      return { tipo, origen: 'app', lugar: 'campo', hora_dispositivo: p.hora_dispositivo, ...p.envio.datos, evidencia: p.evidencia, banderas: p.banderas };
+      return { tipo, origen: 'app', lugar: 'campo', hora_dispositivo: p.hora_dispositivo, ...p.envio.datos, ...marcaVoluntario(t), evidencia: p.evidencia, banderas: p.banderas };
     });
     if (evento.clase !== 'checada') return res.status(409).json({ error: 'Ese identificador ya se usó en otro registro' });
     const z = req.empresa.zona_horaria;
@@ -347,6 +349,7 @@ export function rutasYo(db) {
 
   r.post('/checar', async (req, res) => {
     const t = req.trabajador;
+    if (noRegistra(t)) return res.status(422).json({ error: NO_REGISTRA });
     if (t.modalidad === 'campo') {
       if (!TIPOS_CHECADA.includes(req.body?.tipo)) return res.status(400).json({ error: 'Tipo de registro inválido' });
       return checarCampo(req, res);
@@ -373,7 +376,7 @@ export function rutasYo(db) {
       return agregarEvento(tx, {
         empresa_id: t.empresa_id, empleado_id: t.id, clase: 'checada',
         datos: {
-          tipo, origen: 'web', lugar,
+          tipo, origen: 'web', lugar, ...marcaVoluntario(t),
           hora_dispositivo: dispValida ? disp.toISOString() : null,
           evidencia: { ip: req.ip, dispositivo: t.descripcion, dispositivo_id: t.dispositivo_id },
           banderas,

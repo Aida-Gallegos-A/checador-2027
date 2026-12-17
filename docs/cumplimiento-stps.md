@@ -6,15 +6,16 @@ Esta matriz se actualiza al cerrar cada fase del trabajo en la rama `lineamiento
 
 Estados: **Cumple**, **Parcial** y **No cumple**.
 
-Última actualización: fase 1 (datos obligatorios).
+Última actualización: fase 2 (tamaño, calendario y exentos).
 
 ## Calendario, tamaño y exentos
 
 | Requisito | Estado | Dónde | Pendiente |
 |---|---|---|---|
-| Categoría por tamaño y fecha de obligatoriedad | No cumple | — | Fase 2 |
-| Micro: adopción voluntaria | No cumple | — | Fase 2 |
-| Clasificación obligado o exento, con motivo | No cumple | — | Fase 2 |
+| Categoría por tamaño y fecha de obligatoriedad | Cumple | [tamano.js](../server/src/lib/tamano.js): grande (251 o más) desde el 1 de mayo de 2027, mediana (51 a 250) desde el 1 de enero de 2029, pequeña (11 a 50) desde el 1 de enero de 2030. RH lo ve en Empresa («Tu obligación ante la STPS») con los días que faltan | — |
+| Conteo de la plantilla | Cumple | Cuenta a los activos en Codiwork, exentos incluidos, o la plantilla declarada si es mayor. La plataforma elige contar por empresa o por centro de trabajo y puede fijar la categoría a mano. Cada cambio pide una nota y queda en la bitácora (`cambio_tamano`) | Confirmar con el abogado si se cuenta por empresa o por centro |
+| Micro: adopción voluntaria | Cumple | La categoría micro (1 a 10) se muestra como «Adopción voluntaria»; el registro sigue funcionando igual | — |
+| Clasificación obligado o exento, con motivo | Cumple | `empleados.exento`, `motivo_exencion` (confianza, ventas fuera del centro, autotransporte, otro con descripción) y `registro_voluntario`. Los cambios quedan en la bitácora. Si un exento no registra, la tablet y Mi checador lo frenan; si registra, sus checadas se marcan como voluntarias. Expediente, prenómina y `nomina.csv` lo indican | Texto de los motivos: [TEXTO LEGAL PENDIENTE – ABOGADO] |
 
 ## Datos obligatorios
 
@@ -70,4 +71,5 @@ Estados: **Cumple**, **Parcial** y **No cumple**.
 - **Cierre de una empresa.** Todo se conserva al menos un año desde la fecha de cierre. A quien ya estaba dado de baja se le cuenta el año desde su baja, si esa fecha es posterior. Mientras tanto la cuenta queda de solo lectura y descargable (fase 8).
 - **Tablet sin internet.** Guarda el PIN cifrado con una llave pública del servidor y no muestra el nombre mientras no hay conexión (fase 6).
 - **«Mis registros» en la tablet.** Pide el PIN y además el NIP de firma (fase 4).
+- **Exentos.** Siguen contando para el tamaño de la empresa. La exención es solo del registro electrónico: si registran, sus horas cuentan igual.
 - **Eventos nuevos.** Entran a la bitácora como `nota` con su asunto. No se toca la restricción de tipos de evento y las migraciones son solo aditivas.

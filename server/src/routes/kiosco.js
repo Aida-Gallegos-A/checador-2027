@@ -11,6 +11,7 @@ import { fechaLocal, minutosDeRetardo, normalizarHora } from '../lib/jornada.js'
 import {
   instanteLocal, obtenerEmpresa, secuenciaValida, solicitarCorreccion, TIPOS_CHECADA, tiposPermitidos, ultimaChecada,
 } from '../servicios.js';
+import { marcaVoluntario, NO_REGISTRA, noRegistra } from '../cumplimiento.js';
 
 const DESFASE_MAX_MS = 5 * 60 * 1000;
 const INTENTOS_MAX = 10;
@@ -46,7 +47,7 @@ export function rutasKiosco(db) {
     const pin = String(req.body?.pin ?? '');
     const { rows: [emp] } = /^\d{4,8}$/.test(pin)
       ? await db.query(
-        `SELECT id, nombre, modalidad, hora_entrada, sin_evidencia FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
+        `SELECT id, nombre, modalidad, hora_entrada, sin_evidencia, exento, registro_voluntario FROM empleados WHERE empresa_id = $1 AND pin_indice = $2 AND activo`,
         [req.centro.empresa_id, indicePin(req.centro.empresa_id, pin)],
       )
       : { rows: [] };
@@ -75,6 +76,7 @@ export function rutasKiosco(db) {
       tomar_foto: !emp.sin_evidencia,
       ultima: ultima ? { tipo: ultima.datos.tipo, hora: ultima.hora } : null,
       permitidos: tiposPermitidos(ultima?.datos.tipo),
+      ...(noRegistra(emp) ? { no_registra: NO_REGISTRA } : {}),
     });
   });
 
@@ -84,6 +86,7 @@ export function rutasKiosco(db) {
     if (!TIPOS_CHECADA.includes(tipo)) return res.status(400).json({ error: 'Tipo de registro inválido' });
     const emp = await buscarPorPin(req, res);
     if (!emp) return;
+    if (noRegistra(emp)) return res.status(422).json({ error: NO_REGISTRA });
 
     const evidencia = (!emp.sin_evidencia && await guardarFoto(foto)) || {};
     const banderas = [];
@@ -106,6 +109,7 @@ export function rutasKiosco(db) {
           tipo,
           origen: 'kiosco',
           lugar: 'oficina',
+          ...marcaVoluntario(emp),
           centro_id: req.centro.id,
           hora_dispositivo: dispositivo && !Number.isNaN(+dispositivo) ? dispositivo.toISOString() : null,
           evidencia,

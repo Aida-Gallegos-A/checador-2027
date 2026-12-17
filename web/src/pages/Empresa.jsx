@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { rh } from '../api.js';
 import DatosFiscales from '../components/DatosFiscales.jsx';
+import TamanoStps from '../components/TamanoStps.jsx';
 
 const PLANES = { esencial: 'Plan Esencial', negocio: 'Plan Negocio', empresa: 'Plan Empresa', corporativo: 'Plan Corporativo' };
 
@@ -11,7 +12,8 @@ export default function Empresa({ onCambio, onAviso }) {
   const [ocupado, setOcupado] = useState(false);
   const [listo, setListo] = useState(false);
 
-  useEffect(() => { rh.empresa().then(setD).catch((e) => setError(e.message)); }, []);
+  const [tamano, setTamano] = useState(null);
+  useEffect(() => { rh.empresa().then(setD).catch((e) => setError(e.message)); rh.tamano().then(setTamano).catch(() => {}); }, []);
 
   async function guardar(e) {
     e.preventDefault();
@@ -35,6 +37,13 @@ export default function Empresa({ onCambio, onAviso }) {
   const prueba = d.prueba_hasta ? new Date(d.prueba_hasta).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
   return (
     <>
+    {tamano && (
+      <section className="tarjeta tarjeta-form">
+        <h2>Tu obligación ante la STPS</h2>
+        <TamanoStps t={tamano} />
+        <p className="tenue">Si tu plantilla real es mayor que la registrada aquí, o crees que la categoría no es correcta, escríbenos y la ajustamos.</p>
+      </section>
+    )}
     {d.cupo && (
       <section className="tarjeta tarjeta-form">
         <h2>Tu plan</h2>

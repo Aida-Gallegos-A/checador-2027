@@ -12,6 +12,7 @@ import { agregarEvento, verificarCadena } from './lib/cadena.js';
 import { nombreLegal } from './lib/fiscal.js';
 import { inicioDelDiaLocal, LUGARES_REMOTOS, lugarDe, lunesDe, sumarDias, UMBRAL_NOM037 } from './lib/jornada.js';
 import { estadoFirmas, firmasConCambios, listarCorrecciones, semanasDeEmpleados } from './servicios.js';
+import { MOTIVOS_EXENCION } from './lib/tamano.js';
 
 const C = { marca: '#123D33', acento: '#15805C', texto: '#18211E', tenue: '#5D6964', borde: '#DFE5E1', fondo: '#F3F6F4', critico: '#B42318', alerta: '#B45309' };
 const MARGEN = 50;
@@ -37,7 +38,7 @@ const BANDERA = {
 export async function generarExpediente(db, empresa, { empleadoId, desde, hasta, generadoPor }) {
   const zona = empresa.zona_horaria;
   const { rows: [emp] } = await db.query(
-    `SELECT e.id, e.numero, e.nombre, e.curp, e.puesto, e.telefono, e.modalidad, e.tipo_jornada, e.hora_entrada, e.dias_descanso, e.fecha_ingreso, e.activo, e.creado_en,
+    `SELECT e.id, e.numero, e.nombre, e.curp, e.puesto, e.exento, e.motivo_exencion, e.detalle_exencion, e.registro_voluntario, e.telefono, e.modalidad, e.tipo_jornada, e.hora_entrada, e.dias_descanso, e.fecha_ingreso, e.activo, e.creado_en,
             c.nombre AS centro, c.registro_patronal AS registro_centro
        FROM empleados e LEFT JOIN centros c ON c.id = e.centro_id AND c.empresa_id = e.empresa_id
       WHERE e.id = $1 AND e.empresa_id = $2`,
@@ -210,6 +211,9 @@ export async function generarExpediente(db, empresa, { empleadoId, desde, hasta,
     ['Número de empleado', emp.numero],
     ['Puesto o categoría', emp.puesto ?? 'No capturado'],
     ...(emp.centro ? [['Centro de trabajo', emp.centro]] : []),
+    ['Registro electrónico', emp.exento
+      ? `Exento (${emp.motivo_exencion === 'otro' ? emp.detalle_exencion : MOTIVOS_EXENCION[emp.motivo_exencion] ?? emp.motivo_exencion}); ${emp.registro_voluntario ? 'registra de forma voluntaria' : 'no registra'}`
+      : 'Obligatorio'],
     ['Modalidad', MODALIDAD[emp.modalidad]],
     ['Tipo de jornada', emp.tipo_jornada],
     ['Estado', emp.activo ? 'Activo' : 'Baja'],

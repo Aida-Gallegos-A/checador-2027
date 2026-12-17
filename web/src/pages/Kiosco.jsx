@@ -87,6 +87,7 @@ export default function Kiosco() {
     if (tipo === 'firmar') return abrirFirma(valor);
     try {
       const r = await kiosco.identificar(valor);
+      if (r.no_registra) { setPin(''); setError(r.no_registra); return; }
       setEmpleado({ ...r.empleado, foto: r.tomar_foto !== false });
       if (!r.permitidos.includes(tipo)) {
         setAviso(r.ultima

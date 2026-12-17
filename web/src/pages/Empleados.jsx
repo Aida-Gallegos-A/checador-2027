@@ -1,12 +1,12 @@
 // Alta, cambios, PIN y baja de empleados. Cada movimiento queda en la bitácora.
 import { useEffect, useState } from 'react';
-import { fechaCorta, MODALIDADES, rh } from '../api.js';
+import { fechaCorta, MODALIDADES, MOTIVOS_EXENCION, rh } from '../api.js';
 import ImportarEmpleados from './ImportarEmpleados.jsx';
 import CompartirEnlace from '../components/CompartirEnlace.jsx';
 import VincularCelular from '../components/VincularCelular.jsx';
 
 const JORNADAS = { diurna: 'Diurna (8 h)', nocturna: 'Nocturna (7 h)', mixta: 'Mixta (7.5 h)' };
-const VACIO = { numero: '', nombre: '', curp: '', centro_id: '', puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', fecha_ingreso: '', pin: '', enviar_convenio: true };
+const VACIO = { numero: '', nombre: '', curp: '', centro_id: '', exento: false, motivo_exencion: '', detalle_exencion: '', registro_voluntario: true, puesto: '', telefono: '', modalidad: 'presencial', tipo_jornada: 'diurna', hora_entrada: '', dias_descanso: '0', fecha_ingreso: '', pin: '', enviar_convenio: true };
 // Lunes primero, como se lee la semana. El número es el día (0 = domingo).
 const DIAS = [[1, 'Lun', 'lunes'], [2, 'Mar', 'martes'], [3, 'Mié', 'miércoles'], [4, 'Jue', 'jueves'], [5, 'Vie', 'viernes'], [6, 'Sáb', 'sábado'], [0, 'Dom', 'domingo']];
 const listaDescanso = (t) => (t ? t.split(',').map(Number) : []);
@@ -50,7 +50,8 @@ export default function Empleados({ empresa, version, onCambio, onAviso }) {
           {r.convenio && <> Su convenio quedó listo para firmar en la tablet o en Mi checador{enlaceDemo(r.convenio)}.</>}</span>);
       } else {
         await rh.editarEmpleado(d.id, {
-          nombre: d.nombre, curp: d.curp, puesto: d.puesto, centro_id: d.centro_id ?? '', telefono: d.telefono, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
+          nombre: d.nombre, curp: d.curp, puesto: d.puesto, centro_id: d.centro_id ?? '', telefono: d.telefono,
+          exento: Boolean(d.exento), motivo_exencion: d.motivo_exencion ?? '', detalle_exencion: d.detalle_exencion ?? '', registro_voluntario: d.registro_voluntario !== false, modalidad: d.modalidad, tipo_jornada: d.tipo_jornada,
           hora_entrada: d.hora_entrada ?? '', dias_descanso: d.dias_descanso ?? '', fecha_ingreso: d.fecha_ingreso ?? '', sin_evidencia: Boolean(d.sin_evidencia),
         });
         await listo(`Cambios de ${d.nombre} guardados.`);
@@ -169,7 +170,8 @@ export default function Empleados({ empresa, version, onCambio, onAviso }) {
                 <td><strong>{e.nombre}</strong>{!e.activo && <span className="estado estado-sin_enviar"> Baja</span>}
                   <br /><span className="tenue">{e.puesto ?? <span className="texto-alerta">Sin puesto</span>}</span>
                   <br /><small className={e.curp ? 'tenue mono' : 'texto-alerta'}>{e.curp ?? 'Sin CURP'}</small>
-                  {centros.length > 1 && e.centro_id && <><br /><small className="tenue">{centros.find((c) => c.id === e.centro_id)?.nombre}</small></>}</td>
+                  {centros.length > 1 && e.centro_id && <><br /><small className="tenue">{centros.find((c) => c.id === e.centro_id)?.nombre}</small></>}
+                  {e.exento && <><br /><span className="estado estado-nom" title={MOTIVOS_EXENCION[e.motivo_exencion] ?? ''}>Exento · {e.registro_voluntario ? 'registra voluntario' : 'no registra'}</span></>}</td>
                 <td>{MODALIDADES[e.modalidad]}</td>
                 <td>{JORNADAS[e.tipo_jornada]}{e.hora_entrada ? <><br /><span className="tenue">entra {e.hora_entrada}</span></> : ''}
                   <br /><span className="tenue">{textoDescanso(e.dias_descanso)}</span>
@@ -262,6 +264,31 @@ function FormEmpleado({ form, setForm, onSubmit, error, centros }) {
           <input required={alta || d.tenia_puesto} value={d.puesto} onChange={set('puesto')} placeholder="Guardia, chofer, analista…" />
         </label>
       </div>
+      <fieldset className="clasificacion-registro">
+        <legend>Registro electrónico de jornada</legend>
+        <div className="chips">
+          <button type="button" className={`chip ${!d.exento ? 'activo' : ''}`} aria-pressed={!d.exento} onClick={() => setForm({ ...form, datos: { ...d, exento: false } })}>Obligado</button>
+          <button type="button" className={`chip ${d.exento ? 'activo' : ''}`} aria-pressed={Boolean(d.exento)} onClick={() => setForm({ ...form, datos: { ...d, exento: true } })}>Exento</button>
+        </div>
+        {d.exento && (
+          <>
+            <label>Motivo de la exención
+              <select required value={d.motivo_exencion ?? ''} onChange={set('motivo_exencion')}>
+                <option value="">Elige el motivo…</option>
+                {Object.entries(MOTIVOS_EXENCION).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            {d.motivo_exencion === 'otro' && (
+              <label>¿Qué trabajo especial?<input required value={d.detalle_exencion ?? ''} onChange={set('detalle_exencion')} placeholder="Deportista profesional, trabajo a domicilio…" /></label>
+            )}
+            <label className="casilla">
+              <input type="checkbox" checked={d.registro_voluntario !== false} onChange={(e) => setForm({ ...form, datos: { ...d, registro_voluntario: e.target.checked } })} />
+              Sigue registrando su jornada de forma voluntaria
+            </label>
+            <small className="tenue">La exención es solo del registro electrónico: los límites de jornada, descansos y horas extra siguen aplicando. Si registra, sus horas cuentan igual y los reportes lo marcan como voluntario. Si no, la tablet y Mi checador no le dejarán checar.</small>
+          </>
+        )}
+      </fieldset>
       {centros.length > 1 && (
         <label>Centro de trabajo
           <select value={d.centro_id ?? ''} onChange={set('centro_id')}>
